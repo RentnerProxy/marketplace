@@ -55,7 +55,7 @@
         "@rentnerkev/table": "^1.4.2",
         "@rentnerkev/toasts": "^3.9.1",
         "@rentnerkev/tooltips": "^2.3.3",
-        "@rentnerproxy/app-contracts": "^1.4.1",
+        "@rentnerproxy/app-contracts": "^1.5.0",
         "@simplewebauthn/browser": "^14.0.0",
         "@simplewebauthn/server": "^14.1.0",
         "@tanstack/react-form": "^1.33.6",

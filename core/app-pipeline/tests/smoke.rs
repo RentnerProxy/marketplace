@@ -51,25 +51,35 @@ fn smoke_bootstrap_binds_contract_versions_and_socket_directions() {
     let descriptor: Value = serde_json::from_slice(&ignored.stdout).unwrap();
     assert_eq!(descriptor["versions"]["appProtocol"], "1.0.0");
 
-    // An app that requires protocol 1.1.0 is bootstrapped with 1.1.0.
-    let mut newer = manifest.clone();
-    for field in ["appProtocol", "platformApi", "uiBridge"] {
-        newer["requires"][field] = ">=1.1.0 <2.0.0".into();
+    // The smoke runtime offers protocol 1.2.0 (App SDK 1.5.0): an app that requires 1.1.0 keeps
+    // 1.1.0, and an app that requires 1.2.0 is bootstrapped with 1.2.0.
+    for (range, expected) in [(">=1.1.0 <2.0.0", "1.1.0"), (">=1.2.0 <2.0.0", "1.2.0")] {
+        let mut newer = manifest.clone();
+        for field in ["appProtocol", "platformApi", "uiBridge"] {
+            newer["requires"][field] = range.into();
+        }
+        let result = bootstrap(&newer, "1.0.0");
+        assert!(result.status.success(), "{range} was rejected");
+        let descriptor: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(
+            descriptor["versions"],
+            json!({"appProtocol": expected, "platformApi": expected, "uiBridge": expected})
+        );
     }
-    let result = bootstrap(&newer, "1.0.0");
-    assert!(result.status.success());
-    let descriptor: Value = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(
-        descriptor["versions"],
-        json!({"appProtocol": "1.1.0", "platformApi": "1.1.0", "uiBridge": "1.1.0"})
-    );
 
-    manifest["requires"]["platformApi"] = ">=2.0.0 <3.0.0".into();
-    let rejected = bootstrap(&manifest, "1.0.0");
-    assert!(!rejected.status.success());
-    assert!(rejected.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8(rejected.stderr).unwrap().trim(),
-        "Candidate is incompatible with its smoke runtime"
-    );
+    // Protocol 1.3.0 is newer than the offered 1.2.0, and major 2 is out of range entirely.
+    for (field, range) in [
+        ("appProtocol", ">=1.3.0 <2.0.0"),
+        ("platformApi", ">=2.0.0 <3.0.0"),
+    ] {
+        let mut incompatible = manifest.clone();
+        incompatible["requires"][field] = range.into();
+        let rejected = bootstrap(&incompatible, "1.0.0");
+        assert!(!rejected.status.success(), "{field} {range} was accepted");
+        assert!(rejected.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(rejected.stderr).unwrap().trim(),
+            "Candidate is incompatible with its smoke runtime"
+        );
+    }
 }
