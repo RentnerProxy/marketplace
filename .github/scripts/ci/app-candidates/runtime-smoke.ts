@@ -1,5 +1,4 @@
 import type { AppManifest } from '@rentnerproxy/app-contracts'
-import contractSchema from '@rentnerproxy/app-contracts/contracts.schema.json'
 import { runAppPipeline } from '../../native-tools.ts'
 import {
     appUser,
@@ -11,11 +10,6 @@ import {
 } from './sandbox-docker.ts'
 
 const fixtureUser = '21002:21004'
-// Candidates negotiate the protocol version the bootstrap descriptor pins; additive
-// contract releases raise the package version but keep this protocol version.
-const appProtocol =
-    contractSchema.$defs.BootstrapDescriptor.properties.versions.properties
-        .appProtocol.const
 
 export async function smokeInSandbox(options: {
     packageDirectory: string
@@ -25,11 +19,10 @@ export async function smokeInSandbox(options: {
     if (!probe)
         throw new Error('The native candidate runtime probe was not built')
     const { manifest } = options
+    // The pipeline bootstraps the candidate with the versions negotiated from its manifest's
+    // requires ranges (App SDK 1.4.1), so an app built for protocol 1.0.0 gets 1.0.0.
     const bootstrap = JSON.stringify(
-        await runAppPipeline('smoke-bootstrap', {
-            manifest,
-            version: appProtocol,
-        }),
+        await runAppPipeline('smoke-bootstrap', { manifest }),
     )
 
     await withSandbox(
