@@ -13,7 +13,7 @@
         "@rentnerkev/table": "^1.4.2",
         "@rentnerkev/toasts": "^3.9.1",
         "@rentnerkev/tooltips": "^2.3.3",
-        "@rentnerproxy/app-contracts": "^1.1.0",
+        "@rentnerproxy/app-contracts": "^1.4.1",
         "@simplewebauthn/browser": "^14.0.0",
         "@simplewebauthn/server": "^14.1.0",
         "@tanstack/react-form": "^1.33.6",
@@ -415,7 +415,7 @@
 
     "@rentnerkev/tooltips": ["@rentnerkev/tooltips@2.3.3", "", { "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" } }, "sha512-TOxANbayMB9iU97Jh1Pgh8ylDbLAzZQykLQyP/JTkokYTnn9PZnK/CiZYAz7qQymDsXHYSNxhZALpevzVp+uPw=="],
 
-    "@rentnerproxy/app-contracts": ["@rentnerproxy/app-contracts@1.1.0", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-CHDPMvmzzvz+1KmSNfVo6Ww2vACyDYIitHd6ujrtA2ik4j5v0idK1vvn8TRotIB0q6C0Jo47q1VX6cMXh9oZDA=="],
+    "@rentnerproxy/app-contracts": ["@rentnerproxy/app-contracts@1.4.1", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-Pdv7odKBST+1BUfPBLZdtQPHTHSi7W31Ico4q/SFtS/c7ZhyeozUkR6uK+mXwTGCCOl7t8UDbNHPWm96IElaRg=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.3.4", "", { "os": "android", "cpu": "arm" }, "sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg=="],
 
