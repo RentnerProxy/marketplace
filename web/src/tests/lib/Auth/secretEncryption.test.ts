@@ -30,8 +30,13 @@ describe('Auth-Secret-Verschlüsselung', function () {
 
     it('verwirft manipulierte Ciphertexte', async function () {
         const encrypted = await encryptAuthSecret('JBSWY3DPEHPK3PXP')
-        const tampered = `${encrypted.slice(0, -2)}AA`
+        const [version, iv, ciphertext] = encrypted.split('.')
+        const bytes = Buffer.from(ciphertext ?? '', 'base64url')
+        const last = bytes.byteLength - 1
+        bytes.writeUInt8(bytes.readUInt8(last) ^ 0x01, last)
+        const tampered = [version, iv, bytes.toString('base64url')].join('.')
 
+        expect(tampered).not.toBe(encrypted)
         await expect(
             Promise.resolve().then(function () {
                 return decryptAuthSecret(tampered)
