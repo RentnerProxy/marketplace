@@ -32,15 +32,55 @@ const candidateFields = [
     { name: 'license', maxLength: 64 },
     { name: 'configSchema', maxLength: 240 },
 ] as const satisfies ReadonlyArray<{
-    name: keyof typeof initialFields
+    name: CandidateField
     maxLength: number
 }>
+
+type CandidateField = keyof typeof initialFields
+
+/** The form fields behind the parts of the request that failed validation, in form order. */
+function invalidFieldsOf(issues: ReadonlyArray<{ path: PropertyKey[] }>) {
+    const names = new Set(
+        issues.map(({ path: [first, second] }) =>
+            first === 'display' ? second : first,
+        ),
+    )
+    return candidateFields
+        .map(({ name }) => name)
+        .filter((name) => names.has(name))
+}
+
+/**
+ * The submission the form describes. A copied value often brings a space, tab or line break at its
+ * ends; the form drops them, so only the value itself is checked against the manifest formats.
+ */
+function candidateRequest(fields: typeof initialFields, claimId: string) {
+    const clean = (name: CandidateField) => fields[name].trim()
+    return {
+        claimId,
+        commit: clean('commit').toLowerCase(),
+        path: clean('path'),
+        appId: clean('appId'),
+        version: clean('version'),
+        publisherName: clean('publisherName'),
+        display: {
+            name: clean('name'),
+            summary: clean('summary'),
+            license: clean('license'),
+        },
+        configSchema: clean('configSchema') || undefined,
+        targets: [...CANDIDATE_PIPELINE.targets],
+    }
+}
 
 export function useDeveloperSubmissionsLogic(userId: string) {
     const client = useQueryClient()
     const [repository, setRepository] = useState('')
     const [selectedClaimId, setClaimId] = useState('')
     const [fields, setFields] = useState(initialFields)
+    const [invalidFields, setInvalidFields] = useState<
+        ReadonlyArray<CandidateField>
+    >([])
     const attempt = useRef<{ fingerprint: string; id: string }>(null)
     const feedback = useSubmissionFeedback()
     const claims = useQuery({
@@ -73,15 +113,7 @@ export function useDeveloperSubmissionsLogic(userId: string) {
 
     const submissionMutation = useMutation({
         mutationFn: async () => {
-            const { name, summary, license, configSchema, ...input } = fields
-            const request = {
-                ...input,
-                claimId,
-                commit: input.commit.trim().toLowerCase(),
-                display: { name, summary, license },
-                configSchema: configSchema.trim() || undefined,
-                targets: [...CANDIDATE_PIPELINE.targets],
-            }
+            const request = candidateRequest(fields, claimId)
             const fingerprint = JSON.stringify(request)
             if (attempt.current?.fingerprint !== fingerprint) {
                 attempt.current = { fingerprint, id: crypto.randomUUID() }
@@ -90,7 +122,11 @@ export function useDeveloperSubmissionsLogic(userId: string) {
                 ...request,
                 requestId: attempt.current.id,
             })
-            if (!parsed.success) throw new Error('invalidInput')
+            if (!parsed.success) {
+                setInvalidFields(invalidFieldsOf(parsed.error.issues))
+                throw new Error('invalidInput')
+            }
+            setInvalidFields([])
             return createSubmissionHandler({ data: parsed.data })
         },
         onSuccess: async () => {
@@ -129,6 +165,7 @@ export function useDeveloperSubmissionsLogic(userId: string) {
                 maxLength,
                 value: fields[name],
                 required: name !== 'configSchema',
+                invalid: invalidFields.includes(name),
             })),
             claimPending: claimMutation.isPending,
             submitPending: submissionMutation.isPending,
@@ -136,8 +173,11 @@ export function useDeveloperSubmissionsLogic(userId: string) {
         setter: {
             setRepository,
             setClaimId,
-            setField: (name: keyof typeof initialFields, value: string) => {
+            setField: (name: CandidateField, value: string) => {
                 setFields((current) => ({ ...current, [name]: value }))
+                setInvalidFields((current) =>
+                    current.filter((entry) => entry !== name),
+                )
             },
         },
         handler: { submitClaim, submitCandidate },
