@@ -51,9 +51,13 @@ fn smoke_bootstrap_binds_contract_versions_and_socket_directions() {
     let descriptor: Value = serde_json::from_slice(&ignored.stdout).unwrap();
     assert_eq!(descriptor["versions"]["appProtocol"], "1.0.0");
 
-    // The smoke runtime offers protocol 1.2.0 (App SDK 1.5.0): an app that requires 1.1.0 keeps
-    // 1.1.0, and an app that requires 1.2.0 is bootstrapped with 1.2.0.
-    for (range, expected) in [(">=1.1.0 <2.0.0", "1.1.0"), (">=1.2.0 <2.0.0", "1.2.0")] {
+    // The smoke runtime offers protocol 1.3.0 (App SDK 1.8.0): an app is bootstrapped with the
+    // lower bound of its ranges, up to 1.3.0, which UI kit apps require for their UI bridge.
+    for (range, expected) in [
+        (">=1.1.0 <2.0.0", "1.1.0"),
+        (">=1.2.0 <2.0.0", "1.2.0"),
+        (">=1.3.0 <2.0.0", "1.3.0"),
+    ] {
         let mut newer = manifest.clone();
         for field in ["appProtocol", "platformApi", "uiBridge"] {
             newer["requires"][field] = range.into();
@@ -67,9 +71,9 @@ fn smoke_bootstrap_binds_contract_versions_and_socket_directions() {
         );
     }
 
-    // Protocol 1.3.0 is newer than the offered 1.2.0, and major 2 is out of range entirely.
+    // Protocol 1.4.0 is newer than the offered 1.3.0, and major 2 is out of range entirely.
     for (field, range) in [
-        ("appProtocol", ">=1.3.0 <2.0.0"),
+        ("appProtocol", ">=1.4.0 <2.0.0"),
         ("platformApi", ">=2.0.0 <3.0.0"),
     ] {
         let mut incompatible = manifest.clone();
