@@ -47,7 +47,9 @@ async function dockerStages() {
 
 describe('candidate builds', () => {
     test('gives the native attach process time to finish after the Rust build deadline', async () => {
-        const stoppedBeforeSpawn = new Error('stop before spawning the pipeline')
+        const stoppedBeforeSpawn = new Error(
+            'stop before spawning the pipeline',
+        )
         const processTimeout = spyOn(AbortSignal, 'timeout').mockImplementation(
             () => {
                 throw stoppedBeforeSpawn
