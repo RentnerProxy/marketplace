@@ -27,7 +27,9 @@ vi.mock('@tanstack/react-query', () => ({
     useQuery: () => ({
         data: {
             buildsEnabled: true,
-            claims: [{ id: claimId, repository: 'RentnerProxy/app-monitoring' }],
+            claims: [
+                { id: claimId, repository: 'RentnerProxy/app-monitoring' },
+            ],
         },
         isPending: false,
         isError: false,
