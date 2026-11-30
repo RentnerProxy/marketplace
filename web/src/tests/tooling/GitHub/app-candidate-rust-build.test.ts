@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import {
@@ -12,6 +12,7 @@ import {
 } from '../../../../../.github/scripts/ci/app-candidates/sandbox-crates.ts'
 import {
     applianceImage,
+    attach,
     sandboxConfig,
 } from '../../../../../.github/scripts/ci/app-candidates/sandbox-docker.ts'
 import {
@@ -45,6 +46,31 @@ async function dockerStages() {
 }
 
 describe('candidate builds', () => {
+    test('gives the native attach process time to finish after the Rust build deadline', async () => {
+        const stoppedBeforeSpawn = new Error(
+            'stop before spawning the pipeline',
+        )
+        const processTimeout = spyOn(AbortSignal, 'timeout').mockImplementation(
+            () => {
+                throw stoppedBeforeSpawn
+            },
+        )
+        try {
+            await expect(
+                attach(['start', '--attach', 'test-candidate'], {
+                    operation: 'Offline candidate build',
+                    timeout: buildLimits.rust.timeout,
+                }),
+            ).rejects.toBe(stoppedBeforeSpawn)
+            expect(processTimeout).toHaveBeenCalledTimes(1)
+            expect(processTimeout.mock.calls[0]?.[0]).toBeGreaterThan(
+                buildLimits.rust.timeout,
+            )
+        } finally {
+            processTimeout.mockRestore()
+        }
+    })
+
     test('keeps the TypeScript build in the appliance image unchanged', () => {
         const command = buildCommand({
             target: 'linux-arm64',
