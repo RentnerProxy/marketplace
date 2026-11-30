@@ -17,8 +17,14 @@ export function runToolingSync<T>(operation: string, input: unknown): T {
 export function runAppPipeline<T>(
     operation: string,
     input: unknown,
+    timeout?: number,
 ): Promise<T> {
-    return runNativeTool<T>('marketplace-app-pipeline', operation, input)
+    return runNativeTool<T>(
+        'marketplace-app-pipeline',
+        operation,
+        input,
+        timeout,
+    )
 }
 
 export function runAppPipelineSync<T>(operation: string, input: unknown): T {

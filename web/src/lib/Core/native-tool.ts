@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 export type NativeTool = 'marketplace-app-pipeline' | 'marketplace-tooling'
 
 const maxOutputBytes = 32 * 1024 * 1024
-const timeout = 6 * 60_000
+const defaultTimeout = 6 * 60_000
 const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
 const environmentKeys = [
     'PATH',
@@ -102,6 +102,7 @@ async function runProcess<T>(
     tool: NativeTool,
     args: string[],
     stdin: Uint8Array | ReadableStream<Uint8Array>,
+    timeout = defaultTimeout,
 ): Promise<T> {
     const child = Bun.spawn([nativeToolPath(tool), ...args], {
         stdin,
@@ -128,8 +129,14 @@ export function runNativeTool<T>(
     tool: NativeTool,
     operation: string,
     input: unknown,
+    timeout?: number,
 ): Promise<T> {
-    return runProcess<T>(tool, [operation], Buffer.from(JSON.stringify(input)))
+    return runProcess<T>(
+        tool,
+        [operation],
+        Buffer.from(JSON.stringify(input)),
+        timeout,
+    )
 }
 
 export async function verifyNativeArtifactStream(
@@ -160,7 +167,7 @@ export function runNativeToolSync<T>(
         stdout: 'pipe',
         stderr: 'pipe',
         maxBuffer: maxOutputBytes,
-        timeout,
+        timeout: defaultTimeout,
         env: environment(),
         windowsHide: true,
     })

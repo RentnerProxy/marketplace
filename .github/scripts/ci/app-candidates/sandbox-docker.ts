@@ -6,6 +6,7 @@ export const applianceImage =
     'ghcr.io/rentnerproxy/platform@sha256:6a9ecb2330c20f366590f4c6c1c32441104a44c8435d7858cbef4d9496e07b46'
 export const bunVersion = '1.4.4'
 export const appUser = '21001:21004'
+const attachCleanupGraceMs = 10_000
 
 export function bindReadOnly(source: string, destination: string) {
     return runAppPipelineSync<string[]>('sandbox-mount', {
@@ -27,7 +28,12 @@ export function attach(
         archive?: { path: string; maxBytes: number }
     },
 ) {
-    return runAppPipeline<null>('sandbox-attach', { args, ...options })
+    // Let the Rust pipeline enforce its own deadline and finish cleanup first.
+    return runAppPipeline<null>(
+        'sandbox-attach',
+        { args, ...options },
+        options.timeout + attachCleanupGraceMs,
+    )
 }
 
 export interface SandboxOptions {
