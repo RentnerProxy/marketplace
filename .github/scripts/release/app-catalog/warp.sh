@@ -26,8 +26,8 @@ connect() {
     local package="$RUNNER_TEMP/rentnerproxy-cloudflare-warp.deb"
     curl --fail --silent --show-error --proto '=https' --max-time 120 \
         --output "$package" \
-        https://pkg.cloudflareclient.com/pool/noble/main/c/cloudflare-warp/cloudflare-warp_2026.8.2115.0_amd64.deb
-    printf '%s  %s\n' 0209107860c3c6851a9ab8fd03690121a3dea3199b084f8197620072c671cd68 "$package" \
+        https://pkg.cloudflareclient.com/pool/noble/main/c/cloudflare-warp/cloudflare-warp_2026.9.3927.0_amd64.deb
+    printf '%s  %s\n' 1bd1dbd30b5b59ba17dd512340ee4a249d4ea370491efb1b225dab43b130ff63 "$package" \
         | sha256sum --check --status
     sudo apt-get -o Acquire::Retries=3 update
     sudo apt-get install --yes --no-install-recommends "$package"
