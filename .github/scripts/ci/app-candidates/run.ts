@@ -11,6 +11,7 @@ import {
     writeWorkflowOutputs,
 } from './context.ts'
 import { sealCandidate, sealTarget } from './evidence.ts'
+import { checkCandidateExtensions } from './extensions.ts'
 import { applianceImage, buildInSandbox } from './sandbox.ts'
 import { smokeInSandbox } from './runtime-smoke.ts'
 import { scanCandidate } from './scan.ts'
@@ -109,6 +110,8 @@ async function buildTarget(
                 target: requestedTarget,
             },
         )
+        console.log('Checking the declared UI extensions against the catalog')
+        await checkCandidateExtensions(packageDirectory, manifest)
         console.log(
             'Scanning locked dependencies and checking package contents',
         )
