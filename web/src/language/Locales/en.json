@@ -22,6 +22,7 @@
         "summary": "Summary",
         "license": "License identifier",
         "configSchema": "Configuration schema path (optional)",
+        "fieldInvalid": "This value does not fit. Copy it exactly from the app manifest.",
         "targets": "Targets",
         "submit": "Submit for review",
         "queue": "Submissions",

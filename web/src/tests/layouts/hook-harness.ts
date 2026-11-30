@@ -24,6 +24,11 @@ export const hookReact = {
             },
         ]
     },
+    useRef(initial: unknown) {
+        const index = cursor++
+        if (!(index in cells)) cells[index] = { current: initial }
+        return cells[index]
+    },
     useMemo<T>(factory: () => T) {
         return factory()
     },

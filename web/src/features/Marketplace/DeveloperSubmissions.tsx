@@ -109,10 +109,21 @@ export default function DeveloperSubmissions({ userId }: { userId: string }) {
                     >
                         <div className="grid gap-4 sm:grid-cols-2">
                             {state.fields.map(
-                                ({ name, value, required, maxLength }) => (
+                                ({
+                                    name,
+                                    value,
+                                    required,
+                                    maxLength,
+                                    invalid,
+                                }) => (
                                     <TextInput
                                         key={name}
                                         label={t(`submissions.${name}`)}
+                                        error={
+                                            invalid
+                                                ? t('submissions.fieldInvalid')
+                                                : null
+                                        }
                                         value={value}
                                         disabled={editingDisabled}
                                         required={required}

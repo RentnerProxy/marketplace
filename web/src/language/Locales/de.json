@@ -22,6 +22,7 @@
         "summary": "Kurzbeschreibung",
         "license": "Lizenzkennung",
         "configSchema": "Konfigurationsschema (Pfad, optional)",
+        "fieldInvalid": "Dieser Wert passt nicht. Übernimm ihn genau aus dem App-Manifest.",
         "targets": "Zielplattformen",
         "submit": "Zur Prüfung einreichen",
         "queue": "Einreichungen",
