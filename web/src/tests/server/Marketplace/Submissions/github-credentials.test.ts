@@ -10,7 +10,13 @@ import {
     candidateGitHubToken,
     publicRepositoryGitHubToken,
 } from '@/server/Marketplace/Submissions/github-credentials.service.ts'
-import { readPublicRepository } from '@/server/Marketplace/Submissions/ownership.service.ts'
+import { GitHubRequestError } from '@/server/Marketplace/Submissions/github.service.ts'
+import {
+    readPublicRepository,
+    repositoryChallenge,
+    verifyRepositoryClaim,
+} from '@/server/Marketplace/Submissions/ownership.service.ts'
+import { fixtureClaim, repository } from './submission.fixture.ts'
 
 const client = 'MARKETPLACE_CANDIDATE_GITHUB_APP_CLIENT_ID'
 const installation = 'MARKETPLACE_CANDIDATE_GITHUB_APP_INSTALLATION_ID'
@@ -113,30 +119,66 @@ test('shares one scoped exchange and renews the token before expiry', async () =
     expect(fetcher).toHaveBeenCalledTimes(2)
 })
 
-test('keeps public repository requests separate from a cached installation token', async () => {
+test('uses the cached installation token for all public repository checks', async () => {
     await configureApp()
-    const repository = 'RentnerProxy/app-greeting'
+    const claim = fixtureClaim()
+    const commit = 'a'.repeat(40)
+    const repositoryUrl = `https://api.github.com/repos/${claim.repository}`
+    const proofUrl = `${repositoryUrl}/contents/${pipeline.proofPath}`
+    const commitUrl = `${repositoryUrl}/git/commits/${commit}`
     const fetcher = mockGitHub((url, init) => {
         if (url === exchangeUrl)
             return Promise.resolve(installationToken('fixture-installation'))
-        expect(url).toBe(`https://api.github.com/repos/${repository}`)
-        expect(new Headers(init?.headers).has('authorization')).toBe(false)
-        return Promise.resolve(
-            Response.json({
-                id: 123,
-                full_name: repository,
-                private: false,
-                owner: { id: 456 },
-            }),
+        expect(init?.method).toBe('GET')
+        expect(new Headers(init?.headers).get('authorization')).toBe(
+            'Bearer fixture-installation',
         )
+        if (url === repositoryUrl) {
+            expect(init?.redirect).toBe('manual')
+            return Promise.resolve(Response.json(repository))
+        }
+        expect(init?.redirect).toBe('error')
+        if (url === proofUrl) {
+            return Promise.resolve(
+                Response.json({
+                    type: 'file',
+                    encoding: 'base64',
+                    content: Buffer.from(
+                        repositoryChallenge(claim.id),
+                    ).toString('base64'),
+                }),
+            )
+        }
+        expect(url).toBe(commitUrl)
+        return Promise.resolve(Response.json({ sha: commit }))
     })
+    expect(await readPublicRepository(claim.repository)).toEqual({
+        repository: claim.repository,
+        repositoryId: claim.repositoryId,
+        ownerId: claim.ownerId,
+    })
+    await verifyRepositoryClaim(claim, commit)
     expect(await candidateGitHubToken()).toBe('fixture-installation')
-    expect(await readPublicRepository(repository)).toEqual({
-        repository,
-        repositoryId: '123',
-        ownerId: '456',
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+        exchangeUrl,
+        repositoryUrl,
+        repositoryUrl,
+        proofUrl,
+        commitUrl,
+    ])
+})
+
+test('keeps an installation token exchange failure separate from ownership checks', async () => {
+    await configureApp()
+    const fetcher = mockGitHub((url) => {
+        expect(url).toBe(exchangeUrl)
+        return Promise.resolve(new Response(null, { status: 404 }))
     })
-    expect(fetcher).toHaveBeenCalledTimes(2)
+
+    await expect(verifyRepositoryClaim(fixtureClaim())).rejects.toBeInstanceOf(
+        GitHubRequestError,
+    )
+    expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
 test('does not use the legacy token if App settings are incomplete', async () => {
@@ -145,12 +187,12 @@ test('does not use the legacy token if App settings are incomplete', async () =>
     process.env[legacy] = ' legacy-fixture '
     expect(candidateBuildsConfigured()).toBe(true)
     expect(await candidateGitHubToken()).toBe('legacy-fixture')
-    expect(publicRepositoryGitHubToken()).toBe('legacy-fixture')
+    expect(await publicRepositoryGitHubToken()).toBe('legacy-fixture')
 
     process.env[client] = clientId
     expect(candidateBuildsConfigured()).toBe(false)
     expect(await candidateGitHubToken()).toBeUndefined()
-    expect(publicRepositoryGitHubToken()).toBeUndefined()
+    expect(await publicRepositoryGitHubToken()).toBeUndefined()
 })
 
 test('retries a failed exchange without caching the invalid token', async () => {
