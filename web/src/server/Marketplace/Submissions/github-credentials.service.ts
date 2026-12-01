@@ -52,8 +52,7 @@ export function candidateBuildsConfigured() {
 }
 
 export function publicRepositoryGitHubToken() {
-    // The builder installation is scoped to Marketplace Actions.
-    return candidateCredentials()?.token
+    return candidateGitHubToken()
 }
 
 async function signAppAssertion(config: AppConfig) {

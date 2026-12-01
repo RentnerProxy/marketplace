@@ -23,9 +23,16 @@ const repositoryResponse = z.object({
     owner: z.object({ id: githubNumericId }),
 })
 
-export async function readPublicRepository(
+export async function readPublicRepository(repository: string) {
+    return fetchPublicRepository(
+        repository,
+        await publicRepositoryGitHubToken(),
+    )
+}
+
+async function fetchPublicRepository(
     repository: string,
-    token = publicRepositoryGitHubToken(),
+    token: string | undefined,
 ) {
     try {
         const info = repositoryResponse.parse(
@@ -70,9 +77,10 @@ export async function verifyRepositoryClaim(
     claim: typeof marketplaceRepositoryClaims.$inferSelect,
     sourceCommit?: string,
 ) {
+    // A failed credential exchange cannot establish that the repository changed.
+    const token = await publicRepositoryGitHubToken()
     try {
-        const token = publicRepositoryGitHubToken()
-        const info = await readPublicRepository(claim.repository, token)
+        const info = await fetchPublicRepository(claim.repository, token)
         if (
             info.repositoryId !== claim.repositoryId ||
             info.ownerId !== claim.ownerId
