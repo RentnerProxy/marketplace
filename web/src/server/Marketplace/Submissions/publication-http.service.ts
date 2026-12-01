@@ -11,6 +11,11 @@ import {
     authenticateCatalogPublisherService,
     PublisherAuthenticationError,
 } from './publisher-auth.service.ts'
+import { consumeCatalogPublisherTokenService } from './publisher-replay.service.ts'
+import {
+    catalogPublicationMaxRequestBytes,
+    catalogPublicationRefusal,
+} from './publication-http-policy.ts'
 import {
     authorizeDraftCleanupService,
     authorizePublicationAttemptService,
@@ -22,8 +27,8 @@ import {
 } from './publication.service.ts'
 import { SubmissionConflictError } from './submission-store.service.ts'
 
-const maxRequestBytes = 256 * 1024
 const rateLimit = { limit: 300, windowMs: 15 * 60_000 }
+const bodyTimeoutMs = 10_000
 
 async function readPublicationRequest(request: Request): Promise<unknown> {
     const contentType = request.headers
@@ -36,22 +41,31 @@ async function readPublicationRequest(request: Request): Promise<unknown> {
         contentType !== 'application/json' ||
         !request.body ||
         (length !== null &&
-            (!/^\d+$/.test(length) || Number(length) > maxRequestBytes))
+            (!/^\d+$/.test(length) ||
+                Number(length) > catalogPublicationMaxRequestBytes))
     )
         return undefined
 
+    const deadline = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(bodyTimeoutMs),
+    ])
     const reader = request.body.getReader()
+    const stopReading = () => void reader.cancel().catch(() => undefined)
+    deadline.addEventListener('abort', stopReading, { once: true })
     const chunks: Uint8Array[] = []
     let size = 0
     try {
+        deadline.throwIfAborted()
         for (;;) {
             // oxlint-disable-next-line no-await-in-loop -- Read one bounded chunk at a time.
             const { done, value } = await reader.read()
             if (done) break
-            size += value.length
-            if (size > maxRequestBytes) return undefined
-            chunks.push(value)
+            size += value.byteLength
+            if (size > catalogPublicationMaxRequestBytes) return undefined
+            if (value.byteLength) chunks.push(value)
         }
+        deadline.throwIfAborted()
         return JSON.parse(
             new TextDecoder('utf-8', { fatal: true }).decode(
                 Buffer.concat(chunks),
@@ -60,18 +74,14 @@ async function readPublicationRequest(request: Request): Promise<unknown> {
     } catch {
         return undefined
     } finally {
-        await reader.cancel().catch(() => undefined)
+        deadline.removeEventListener('abort', stopReading)
+        stopReading()
     }
 }
 
-function privateResponse(
-    value: unknown,
-    status = 200,
-    headers?: Record<string, string>,
-) {
+function privateResponse(value: unknown) {
     return Response.json(value, {
-        status,
-        headers: { 'cache-control': 'no-store', ...headers },
+        headers: { 'cache-control': 'no-store' },
     })
 }
 
@@ -81,18 +91,30 @@ export async function handleCatalogPublicationRequest({
     request: Request
 }) {
     try {
-        const run = await authenticateCatalogPublisherService(request)
+        await enforceRateLimit({
+            ...rateLimit,
+            scope: 'marketplace-catalog-publication-source',
+        })
+        await enforceRateLimit({
+            ...rateLimit,
+            limit: 1_200,
+            scope: 'marketplace-catalog-publication-ingress',
+            includeClientIp: false,
+        })
+        const parsed = catalogPublicationRequest.safeParse(
+            await readPublicationRequest(request),
+        )
+        if (!parsed.success) return catalogPublicationRefusal()
+        const { run, jti, issued, expires } =
+            await authenticateCatalogPublisherService(request)
+        if (!(await consumeCatalogPublisherTokenService(jti, issued, expires)))
+            return catalogPublicationRefusal()
         await enforceRateLimit({
             ...rateLimit,
             scope: 'marketplace-catalog-publication',
             identifiers: [run.repositoryId],
             includeClientIp: false,
         })
-        const parsed = catalogPublicationRequest.safeParse(
-            await readPublicationRequest(request),
-        )
-        if (!parsed.success)
-            return privateResponse({ error: 'invalidRequest' }, 400)
         const input = parsed.data
         if (input.operation === 'queue') {
             return privateResponse({
@@ -154,25 +176,15 @@ export async function handleCatalogPublicationRequest({
                 })
         }
     } catch (error) {
-        if (error instanceof PublisherAuthenticationError) {
-            return privateResponse({ error: 'notAuthorized' }, 401, {
-                'www-authenticate': 'Bearer',
-            })
-        }
-        if (error instanceof RateLimitError) {
-            return privateResponse({ error: 'rateLimited' }, 429, {
-                'retry-after': String(error.retryAfterSeconds),
-            })
-        }
         if (
-            error instanceof SubmissionConflictError ||
-            error instanceof InvalidCandidateError ||
-            error instanceof RepositoryOwnershipError ||
-            error instanceof ContractError
+            !(error instanceof PublisherAuthenticationError) &&
+            !(error instanceof RateLimitError) &&
+            !(error instanceof SubmissionConflictError) &&
+            !(error instanceof InvalidCandidateError) &&
+            !(error instanceof RepositoryOwnershipError) &&
+            !(error instanceof ContractError)
         )
-            return privateResponse({ error: 'conflict' }, 409)
-
-        logWarn('marketplace.catalog.publisher_unavailable')
-        return privateResponse({ error: 'unavailable' }, 503)
+            logWarn('marketplace.catalog.publisher_unavailable')
+        return catalogPublicationRefusal()
     }
 }

@@ -16,7 +16,12 @@ export const CORE_RUNTIME = {
         abiVersion: 2,
         maxMetadataBytes: 64 * 1024,
         maxBatchSize: 32,
-        operations: ['restoreStateGet', 'capacity', 'statBackground'],
+        operations: [
+            'restoreStateGet',
+            'capacity',
+            'statBackground',
+            'publisherReplayReceipt',
+        ],
     },
     workerMaxProcesses: 4,
     workerMaxQueueSize: 32,
@@ -28,6 +33,7 @@ export const CORE_RUNTIME = {
     // needed to release a lease. Only short operations share these workers.
     workerOperations: {
         storage: [
+            'publisherReplayReceipt',
             'prepareDirectories',
             'writeFile',
             'readBackgroundRepresentation',
@@ -62,6 +68,7 @@ export const CORE_RUNTIME = {
     // Successful low-level filesystem and admission operations stay quiet; failures always log.
     quietOperations: {
         storage: [
+            'publisherReplayReceipt',
             'prepareDirectories',
             'writeFile',
             'readBackgroundRepresentation',

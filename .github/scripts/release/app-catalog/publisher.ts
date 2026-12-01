@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { z } from 'zod'
 import type { Catalog } from '@rentnerproxy/app-contracts'
-import type {
-    catalogPublicationQueue,
-    catalogPublicationWork,
-    publicationHandoff,
+import {
+    catalogPublicationQueueLimit,
+    catalogPublicationRefusalStatus,
+    type catalogPublicationQueue,
+    type catalogPublicationWork,
+    type publicationHandoff,
 } from '../../../../web/src/lib/Marketplace/catalogPublication.ts'
 import { runAppPipeline } from '../../native-tools.ts'
 import type { CatalogCore, TrustedCatalog } from './catalog-core.ts'
@@ -39,8 +41,31 @@ type PublicationAction =
     'idle' | 'publish' | 'revoke' | 'revokePrior' | 'recordPrior' | 'inspect'
 type RecoveryAction = 'revoke' | 'discardDraft' | 'reset' | 'publish'
 
-function isConflict(error: unknown) {
-    return error instanceof PublicationResponseError && error.status === 409
+async function isNoLongerQueued(
+    marketplace: Marketplace,
+    error: unknown,
+    identity: Identity,
+    revision: number,
+) {
+    if (!(error instanceof PublicationResponseError)) return false
+    if (error.status === 409) return true
+    if (error.status !== catalogPublicationRefusalStatus) return false
+
+    try {
+        const { items } = await marketplace({ operation: 'queue' })
+        const item = items.find(
+            ({ submissionId }) => submissionId === identity.submissionId,
+        )
+        if (item)
+            return (
+                item.approvalRevision !== identity.approvalRevision ||
+                item.revision !== revision
+            )
+        // A missing item in a full page may still be queued on the server.
+        return items.length < catalogPublicationQueueLimit
+    } catch {
+        return false
+    }
 }
 
 export async function loadDistributionCatalog(
@@ -100,13 +125,22 @@ export async function publishCatalogQueue(options: PublisherOptions) {
             })
         } catch (error) {
             // A stop or another state transition can win before authorization.
-            if (isConflict(error)) continue
+            // oxlint-disable-next-line no-await-in-loop -- Keep decisions ordered with the queue.
+            if (await isNoLongerQueued(marketplace, error, identity, revision))
+                continue
             failures.push(error)
             try {
                 // oxlint-disable-next-line no-await-in-loop
                 await marketplace({ operation: 'defer', ...identity, revision })
             } catch (deferError) {
-                if (!isConflict(deferError)) failures.push(deferError)
+                // oxlint-disable-next-line no-await-in-loop -- Recheck only this item's state.
+                const noLongerQueued = await isNoLongerQueued(
+                    marketplace,
+                    deferError,
+                    identity,
+                    revision,
+                )
+                if (!noLongerQueued) failures.push(deferError)
             }
         }
     }

@@ -71,9 +71,7 @@ export function marketplacePublisher(environment: NodeJS.ProcessEnv) {
         throw new Error('Unexpected GitHub Actions identity origin')
     identityUrl.searchParams.set('audience', catalogPublisherAudience)
 
-    let current: { token: string; refreshAt: number } | undefined
     async function identity() {
-        if (current && current.refreshAt > Date.now()) return current.token
         const response = await fetch(identityUrl, {
             headers: { Authorization: 'Bearer ' + requestToken },
             redirect: 'error',
@@ -90,8 +88,7 @@ export function marketplacePublisher(environment: NodeJS.ProcessEnv) {
             !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(received.value)
         )
             throw new Error('GitHub Actions returned an invalid OIDC token')
-        current = { token: received.value, refreshAt: Date.now() + 60_000 }
-        return current.token
+        return received.value
     }
 
     return async function request<K extends Operation>(

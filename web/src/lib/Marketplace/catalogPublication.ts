@@ -16,6 +16,8 @@ export type CatalogRevocation = z.output<typeof revocation>
 const positiveInteger = publication.shape.catalogRevision
 
 export const catalogPublicationPath = '/api/marketplace/v1/catalog-publication'
+export const catalogPublicationRefusalStatus = 403
+export const catalogPublicationQueueLimit = 20
 export const catalogPublisherAudience =
     'rentnerproxy-marketplace-catalog-publisher'
 export const catalogPublisherEnvironment = 'app-catalog-publishing'
@@ -93,7 +95,7 @@ export const catalogPublicationQueue = z.strictObject({
                 run: publicationRun.nullable(),
             }),
         )
-        .max(20),
+        .max(catalogPublicationQueueLimit),
 })
 
 export const publicationHandoff = z.strictObject({

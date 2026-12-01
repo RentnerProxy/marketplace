@@ -85,11 +85,15 @@ pub(crate) fn execute(request: &Value, context: &OperationContext) -> CoreResult
         let roots = workflows::backup_roots(request, context)?;
         return write_state(state, &roots, context, files::sync_dir);
     }
+    Ok(serde_json::to_value(read_state(request, context)?)?)
+}
+
+fn read_state(request: &Value, context: &OperationContext) -> CoreResult<Option<State>> {
     let Some(roots) = workflows::read_backup_roots(request, context)? else {
-        return Ok(Value::Null);
+        return Ok(None);
     };
     let Some((_, bytes)) = read_bytes(&roots, context)? else {
-        return Ok(Value::Null);
+        return Ok(None);
     };
     let value = serde_json::from_slice(&bytes).map_err(|_| {
         CoreError::new(
@@ -97,7 +101,21 @@ pub(crate) fn execute(request: &Value, context: &OperationContext) -> CoreResult
             "Der globale Restore-Status ist beschädigt.",
         )
     })?;
-    Ok(serde_json::to_value(validate(value)?)?)
+    validate(value).map(Some)
+}
+
+pub(super) fn permits_publisher_receipt(
+    request: &Value,
+    context: &OperationContext,
+    issued: i64,
+) -> CoreResult<bool> {
+    let Some(state) = read_state(request, context)? else {
+        return Ok(true);
+    };
+    // The local restore status survives database rollback. Follow its terminal
+    // timestamp even if a later restore ended without applying any changes.
+    let cutoff = OffsetDateTime::parse(&state.updated_at, &Rfc3339).map_err(|_| invalid())?;
+    Ok(matches!(state.status.as_str(), "completed" | "failed") && issued > cutoff.unix_timestamp())
 }
 
 fn private(metadata: &Metadata) -> CoreResult<()> {
