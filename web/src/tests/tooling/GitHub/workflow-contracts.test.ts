@@ -181,7 +181,6 @@ test('catalog metadata renewal needs neither the Marketplace nor the publication
     const maintain = steps.findIndex((step) =>
         step.run?.endsWith('app-catalog/sign.sh maintain'),
     )
-    const network = steps.findIndex((step) => step.id === 'private-network')
     const publish = steps.findIndex((step) =>
         step.run?.endsWith('app-catalog/sign.sh publish'),
     )
@@ -189,8 +188,10 @@ test('catalog metadata renewal needs neither the Marketplace nor the publication
     expect(token).toBeGreaterThan(build)
     expect(refresh).toBeGreaterThan(token)
     expect(maintain).toBeGreaterThanOrEqual(0)
-    expect(network).toBeGreaterThan(maintain)
-    expect(publish).toBeGreaterThan(network)
+    expect(publish).toBeGreaterThan(maintain)
+    expect(JSON.stringify(publicationJob)).not.toMatch(
+        /APP_CATALOG_(?:PUBLISHER_IP|PUBLISHER_CA|WARP_)|warp\.sh/,
+    )
 
     expect(Object.keys(renewal.steps[refresh]?.env ?? {}).toSorted()).toEqual([
         'APP_CATALOG_DISTRIBUTION_TOKEN',
@@ -213,8 +214,7 @@ test('catalog metadata renewal needs neither the Marketplace nor the publication
     expect(publicationJob.if).toContain("github.ref == 'refs/heads/main'")
     for (const index of [maintain, publish])
         expect(steps[index]?.env).toHaveProperty('APP_CATALOG_TARGETS_KEY')
-    for (const index of [network, publish])
-        expect(steps[index]?.if).toBe("vars.APP_CATALOG_ENABLED == 'true'")
+    expect(steps[publish]?.if).toBe("vars.APP_CATALOG_ENABLED == 'true'")
 
     const launcher = await read('.github/scripts/release/app-catalog/sign.sh')
     expect(launcher).toContain("printf '%s\\0'")
