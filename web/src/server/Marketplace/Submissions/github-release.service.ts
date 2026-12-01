@@ -75,25 +75,26 @@ export async function pinPublishedRelease(
         )
         if (observed?.id !== release.id || observed.tag !== release.tag)
             return null
-        const ref = tagRef.parse(
+        const ref = tagRef.safeParse(
             await githubJson(
                 `${base}/git/ref/tags/${encodeURIComponent(release.tag)}`,
                 { token },
             ),
         )
-        if (ref.ref !== `refs/tags/${release.tag}`) return null
-        let target = ref.object
+        if (!ref.success || ref.data.ref !== `refs/tags/${release.tag}`)
+            return null
+        let target = ref.data.object
         for (
             let depth = 0;
             target.type === 'tag' && depth < tagDepth;
             depth++
         ) {
-            const tag = tagObject.parse(
+            const tag = tagObject.safeParse(
                 // oxlint-disable-next-line no-await-in-loop -- Each annotated tag names the next object.
                 await githubJson(`${base}/git/tags/${target.sha}`, { token }),
             )
-            if (tag.sha !== target.sha) return null
-            target = tag.object
+            if (!tag.success || tag.data.sha !== target.sha) return null
+            target = tag.data.object
         }
         return target.type === 'commit'
             ? { id: release.id, tag: release.tag, commit: target.sha }

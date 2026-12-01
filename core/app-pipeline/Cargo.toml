@@ -8,7 +8,13 @@ default-run = "marketplace-app-pipeline"
 
 [features]
 default = ["pipeline"]
-pipeline = ["rentnerproxy-app-pipeline/pipeline", "dep:rentnerproxy-app-contracts", "dep:serde", "dep:tar", "dep:toml"]
+pipeline = [
+    "rentnerproxy-app-pipeline/pipeline",
+    "dep:rentnerproxy-app-contracts",
+    "dep:serde",
+    "dep:tar",
+    "dep:toml",
+]
 smoke-probe = []
 
 [[bin]]

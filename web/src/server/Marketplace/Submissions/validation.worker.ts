@@ -184,7 +184,16 @@ async function processSubmission(row: Submission, signal?: AbortSignal) {
     if (!token || signal?.aborted) return
     if (recheck) {
         try {
-            await checkCurrentCandidate(row, token)
+            const claim = await checkCurrentCandidate(row, token)
+            if (
+                row.status === 'awaitingReview' &&
+                row.automaticRelease &&
+                candidateInstallationGitHubConfigured() &&
+                !row.history.some(({ status }) => status === 'approved') &&
+                !signal?.aborted &&
+                (await tryAutomaticApproval(row, claim, token))
+            )
+                return
         } catch (error) {
             if (!failureOf(error)) throw error
             await invalidateSubmission(row, error, row.nextCheckAt)

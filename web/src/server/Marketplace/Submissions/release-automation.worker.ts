@@ -61,18 +61,29 @@ export async function pollRegisteredMarketplaceRelease(signal: AbortSignal) {
         )
     const versions = new Set(known.map(({ version }) => version))
     const releaseIds = new Set(known.map(({ source }) => source?.id))
-    const release = releases.find(
-        ({ id, version }) => !releaseIds.has(id) && !versions.has(version),
-    )
-    if (!release || signal.aborted) return
-    const pinned = await pinPublishedRelease(claim.repository, release, token)
-    if (pinned && !signal.aborted)
+    const unseen = releases
+        .filter(
+            ({ id, version }) => !releaseIds.has(id) && !versions.has(version),
+        )
+        .slice(0, 3)
+    for (const release of unseen) {
+        if (signal.aborted) return
+        // oxlint-disable-next-line no-await-in-loop -- Skip stale releases without unbounded GitHub calls.
+        const pinned = await pinPublishedRelease(
+            claim.repository,
+            release,
+            token,
+        )
+        if (!pinned || signal.aborted) continue
+        // oxlint-disable-next-line no-await-in-loop -- Admit one candidate per polling lease.
         await submitAutomaticCandidateService(
             baseline,
             claim,
             release.version,
             pinned,
         )
+        return
+    }
 }
 
 export async function dispatchApprovedCatalogPublication(signal: AbortSignal) {

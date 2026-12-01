@@ -116,8 +116,10 @@ export function useSubmissionDetailsLogic(
     const updatePause = useMutation({
         mutationFn: (data: { appId: string; paused: boolean }) =>
             setAppAutoUpdatesPausedHandler({ data }),
-        onSuccess: async ({ paused }) => {
-            await client.invalidateQueries({ queryKey: autoUpdateKey })
+        onSuccess: async ({ paused }, { appId }) => {
+            await client.invalidateQueries({
+                queryKey: ['marketplace-auto-updates', userId, appId],
+            })
             feedback.success(
                 paused ? 'autoUpdatesPaused' : 'autoUpdatesResumed',
             )
