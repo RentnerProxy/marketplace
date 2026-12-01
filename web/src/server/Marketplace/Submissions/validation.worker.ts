@@ -15,6 +15,7 @@ import {
     withSharedStorageMutationBarrier,
 } from '@/server/Storage/storage-mutation-barrier.service.ts'
 import { readCandidateReview } from './candidate-review.service.ts'
+import { tryAutomaticApproval } from './auto-update-approval.service.ts'
 import { dispatchCandidate, findCandidateRun } from './candidate-run.service.ts'
 import {
     checkCurrentCandidate,
@@ -22,10 +23,18 @@ import {
     failureOf,
     invalidateSubmission,
 } from './decision.service.ts'
-import { candidateGitHubToken } from './github-credentials.service.ts'
+import {
+    candidateGitHubToken,
+    candidateInstallationGitHubConfigured,
+    candidateInstallationGitHubToken,
+} from './github-credentials.service.ts'
 import { GitHubRequestError } from './github.service.ts'
 import { assertCurrentNamespace } from './namespace.service.ts'
 import { verifyRepositoryClaim } from './ownership.service.ts'
+import {
+    dispatchApprovedCatalogPublication,
+    pollRegisteredMarketplaceRelease,
+} from './release-automation.worker.ts'
 import {
     auditedSubmissionWrite,
     changeSubmission,
@@ -121,6 +130,8 @@ async function changeLeased(
             })
         }
         if (result.status === 'awaitingReview') {
+            const manifest =
+                result.validation.candidate.release.packages[0]?.manifest
             return changeSubmission(tx, current, event, {
                 nextCheckAt: expiresOrRecheck({
                     ...current,
@@ -128,6 +139,15 @@ async function changeLeased(
                 }),
                 validation: result.validation,
                 buildRunId: result.buildRunId,
+                ...(current.automaticRelease && manifest
+                    ? {
+                          request: {
+                              ...current.request,
+                              display: manifest.display,
+                              configSchema: manifest.configSchema,
+                          },
+                      }
+                    : {}),
             })
         }
         return changeSubmission(tx, current, event, { nextCheckAt: null })
@@ -157,7 +177,10 @@ async function processSubmission(row: Submission, signal?: AbortSignal) {
         return
     }
 
-    const token = await candidateGitHubToken()
+    const token = await ((!recheck && row.automaticRelease) ||
+    row.automaticApproval
+        ? candidateInstallationGitHubToken()
+        : candidateGitHubToken())
     if (!token || signal?.aborted) return
     if (recheck) {
         try {
@@ -173,7 +196,7 @@ async function processSubmission(row: Submission, signal?: AbortSignal) {
     try {
         const claim = await readClaim(row.claimId)
         if (!row.dispatchRequestedAt) {
-            await verifyRepositoryClaim(claim, row.request.commit)
+            await verifyRepositoryClaim(claim, row.request.commit, token)
             await assertCurrentNamespace(
                 row.appId,
                 claim,
@@ -251,14 +274,16 @@ async function processSubmission(row: Submission, signal?: AbortSignal) {
             })
             return
         }
-        await verifyRepositoryClaim(claim, row.request.commit)
+        await verifyRepositoryClaim(claim, row.request.commit, token)
         await assertCurrentNamespace(row.appId, claim, row.namespaceRevision)
         const validation = await readCandidateReview(row, claim, run, token)
-        await changeLeased(row, {
+        const review = await changeLeased(row, {
             status: 'awaitingReview',
             validation,
             buildRunId: run.id,
         })
+        if (review && !signal?.aborted)
+            await tryAutomaticApproval(review, claim, token)
     } catch (error) {
         const failure = failureOf(error)
         if (!failure) throw error
@@ -295,29 +320,55 @@ export async function runCandidateValidationWorker(
     signal: AbortSignal,
     isRestoreQuiescenceActive: () => Promise<boolean>,
 ) {
-    while (!signal.aborted) {
-        // Run one reconciliation at a time. Its durable lease is shared by all workers.
-        // oxlint-disable-next-line no-await-in-loop
-        await reconcileUnlessRestoring()
-        try {
+    await Promise.all([
+        run(
+            reconcileNextSubmissionService,
+            'marketplace.submission.reconcile_unavailable',
+        ),
+        ...(candidateInstallationGitHubConfigured()
+            ? [
+                  run(
+                      pollRegisteredMarketplaceRelease,
+                      'marketplace.release.poll_unavailable',
+                  ),
+                  run(
+                      dispatchApprovedCatalogPublication,
+                      'marketplace.publication.dispatch_unavailable',
+                  ),
+              ]
+            : []),
+    ])
+
+    async function run(
+        operation: (signal: AbortSignal) => Promise<void>,
+        warning: string,
+    ) {
+        while (!signal.aborted) {
             // oxlint-disable-next-line no-await-in-loop
-            await delay(pipeline.pollMs, undefined, { signal })
-        } catch {
-            return
+            await reconcileUnlessRestoring(operation, warning)
+            try {
+                // oxlint-disable-next-line no-await-in-loop
+                await delay(pipeline.pollMs, undefined, { signal })
+            } catch {
+                return
+            }
         }
     }
 
-    async function reconcileUnlessRestoring() {
+    async function reconcileUnlessRestoring(
+        operation: (signal: AbortSignal) => Promise<void>,
+        warning: string,
+    ) {
         try {
             if (signal.aborted || (await isRestoreQuiescenceActive())) return
             await withSharedStorageMutationBarrier(async () => {
                 if (signal.aborted || (await isRestoreQuiescenceActive()))
                     return
-                await reconcileNextSubmissionService(signal)
+                await operation(signal)
             })
         } catch (error) {
             if (!(error instanceof RestoreInProgressError)) {
-                logWarn('marketplace.submission.reconcile_unavailable')
+                logWarn(warning)
             }
         }
     }

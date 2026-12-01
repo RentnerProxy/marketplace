@@ -1,6 +1,18 @@
 {
     "submissions": {
         "title": "Soumettre des applis",
+        "autoUpdates": {
+            "title": "Mises à jour automatiques",
+            "enabled": "Les versions admissibles peuvent se mettre à jour automatiquement.",
+            "paused": "Les mises à jour automatiques sont suspendues pour cette application.",
+            "pause": "Suspendre les mises à jour automatiques",
+            "resume": "Reprendre les mises à jour automatiques",
+            "loadError": "Impossible de charger le paramètre des mises à jour automatiques."
+        },
+        "feedback": {
+            "autoUpdatesPaused": "Les mises à jour automatiques de cette application ont été suspendues.",
+            "autoUpdatesResumed": "Les mises à jour automatiques de cette application ont repris."
+        },
         "steps": {
             "proofTitle": "Prouver le dépôt",
             "proofDescription": "Demandez une preuve de propriété et enregistrez la valeur dans le dépôt. Vous pourrez ensuite soumettre depuis ce dépôt.",

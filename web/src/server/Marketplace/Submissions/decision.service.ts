@@ -9,6 +9,7 @@ import type {
 import { parseApproval } from '@rentnerproxy/app-contracts'
 import type { SubmissionStatus } from '@/lib/Marketplace/Types/submission.types.ts'
 import { assertRetainedCandidate } from './candidate-review.service.ts'
+import { lockAppAutoUpdates } from './auto-update-settings.service.ts'
 import { InvalidCandidateError } from './candidate-run.service.ts'
 import { candidateGitHubToken } from './github-credentials.service.ts'
 import { assertCurrentNamespace } from './namespace.service.ts'
@@ -31,7 +32,7 @@ export async function checkCurrentCandidate(row: Submission, token: string) {
     await assertCurrentNamespace(row.appId, claim, row.namespaceRevision)
     await Promise.all([
         assertRetainedCandidate(row, token),
-        verifyRepositoryClaim(claim, row.request.commit),
+        verifyRepositoryClaim(claim, row.request.commit, token),
     ])
     return claim
 }
@@ -175,6 +176,7 @@ export async function decideCandidateService(
             })
             return changeSubmission(tx, current, event, {
                 approval,
+                automaticApproval: null,
                 nextCheckAt: expiresOrRecheck(current),
             })
         })
@@ -190,6 +192,8 @@ export async function stopSubmissionService(
     actor: string,
     action: 'withdrawn' | 'revoked',
 ) {
+    const owner = action === 'withdrawn' ? actor : undefined
+    const target = await readSubmission(input.id, owner)
     return auditedSubmissionWrite(actor, async (tx) => {
         if (action === 'revoked') {
             await requireMutationPermissionService(
@@ -198,11 +202,8 @@ export async function stopSubmissionService(
                 PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
             )
         }
-        const row = await readSubmission(
-            input.id,
-            action === 'withdrawn' ? actor : undefined,
-            tx,
-        )
+        await lockAppAutoUpdates(tx, target.appId)
+        const row = await readSubmission(input.id, owner, tx)
         if (repeatedAction(row, input, action, actor))
             return { result: { id: row.id } }
         const allowed: SubmissionStatus[] =

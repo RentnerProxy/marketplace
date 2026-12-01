@@ -194,6 +194,38 @@ export function SubmissionDetails({
                         language={state.language}
                     />
                 )}
+                {state.autoUpdatesError && (
+                    <p role="alert">{t('submissions.autoUpdates.loadError')}</p>
+                )}
+                {state.autoUpdateStatus && (
+                    <section className="space-y-3 border-t border-border-dark pt-5">
+                        <h3 className="font-extrabold text-(color:--marketplace-ink-soft)">
+                            {t('submissions.autoUpdates.title')}
+                        </h3>
+                        <p
+                            role="status"
+                            className="text-sm text-secondary-text"
+                        >
+                            {t(
+                                state.autoUpdateStatus.paused
+                                    ? 'submissions.autoUpdates.paused'
+                                    : 'submissions.autoUpdates.enabled',
+                            )}
+                        </p>
+                        <button
+                            type="button"
+                            className="marketplace-table-control cursor-pointer disabled:cursor-not-allowed disabled:opacity-55"
+                            disabled={state.actionPending}
+                            onClick={handler.handleToggleAutoUpdates}
+                        >
+                            {t(
+                                state.autoUpdateStatus.paused
+                                    ? 'submissions.autoUpdates.resume'
+                                    : 'submissions.autoUpdates.pause',
+                            )}
+                        </button>
+                    </section>
+                )}
                 {actions.length > 0 && (
                     <form
                         id={formId}

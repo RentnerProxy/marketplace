@@ -78,6 +78,9 @@ export function fixtureSubmission(
         approval: null,
         publication: null,
         publicationRun: null,
+        automaticApproval: null,
+        automaticRelease: null,
+        publicationDispatchAt: null,
         publicationRetryAt: null,
     }
 }

@@ -76,9 +76,10 @@ export function repositoryChallenge(id: string) {
 export async function verifyRepositoryClaim(
     claim: typeof marketplaceRepositoryClaims.$inferSelect,
     sourceCommit?: string,
+    installationToken?: string,
 ) {
     // A failed credential exchange cannot establish that the repository changed.
-    const token = await publicRepositoryGitHubToken()
+    const token = installationToken ?? (await publicRepositoryGitHubToken())
     try {
         const info = await fetchPublicRepository(claim.repository, token)
         if (

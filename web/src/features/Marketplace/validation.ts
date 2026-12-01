@@ -60,6 +60,12 @@ export const decisionInput = detailInput.extend({
 
 export const stopInput = detailInput.extend({ revision, reason })
 
+export const appAutoUpdateInput = z.strictObject({ appId })
+
+export const setAppAutoUpdatesInput = appAutoUpdateInput.extend({
+    paused: z.boolean(),
+})
+
 export const officialAppInput = z.strictObject({
     appId: appId.refine((value) =>
         value.startsWith(CANDIDATE_PIPELINE.officialNamespace + '.'),

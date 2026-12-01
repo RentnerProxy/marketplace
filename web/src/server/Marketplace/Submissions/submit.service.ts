@@ -1,13 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { db } from '@/db'
 import {
     marketplaceRepositoryClaims as claims,
     marketplaceSubmissions as submissions,
 } from '@/db/schema.ts'
-import type { SubmissionInput } from '@/lib/Marketplace/Types/submission.types.ts'
+import type {
+    AutomaticRelease,
+    SubmissionInput,
+} from '@/lib/Marketplace/Types/submission.types.ts'
+import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts'
+import {
+    appAutoUpdatesPaused,
+    currentPublishedSubmission,
+    lockAppAutoUpdates,
+} from './auto-update-settings.service.ts'
 import { candidateBuildsConfigured } from './github-credentials.service.ts'
 import { namespaceRevision } from './namespace.service.ts'
 import {
@@ -22,6 +31,7 @@ import {
     submissionAudit,
     SubmissionConflictError,
     submissionEvent,
+    type Submission,
 } from './submission-store.service.ts'
 
 function describeClaim(claim: typeof claims.$inferSelect) {
@@ -100,32 +110,9 @@ export async function submitCandidateService(
     await verifyRepositoryClaim(claim, request.commit)
 
     return auditedSubmissionWrite(actor, async (tx) => {
-        const namespace = await namespaceRevision(request.appId, claim, tx)
-        const event = submissionEvent(1, 'submitted', actor)
-        const [row] = await tx
-            .insert(submissions)
-            .values({
-                id: request.requestId,
-                submitterId: actor,
-                claimId: claim.id,
-                namespaceRevision: namespace,
-                request,
-                appId: request.appId,
-                version: request.version,
-                status: event.status,
-                history: [event],
-                revision: event.revision,
-                nextCheckAt: new Date(),
-                buildKey: randomUUID(),
-            })
-            .onConflictDoNothing()
-            .returning()
-
-        if (row)
-            return {
-                result: { id: row.id },
-                audit: submissionAudit(row, event),
-            }
+        await lockAppAutoUpdates(tx, request.appId)
+        const inserted = await insertCandidate(tx, request, claim)
+        if (inserted) return inserted
         const duplicate = await findRequest(tx)
         if (!duplicate) throw new SubmissionConflictError()
         return { result: duplicate }
@@ -146,4 +133,100 @@ export async function submitCandidateService(
             throw new SubmissionConflictError()
         return { id: row.id }
     }
+}
+
+export async function submitAutomaticCandidateService(
+    baseline: Submission,
+    claim: typeof claims.$inferSelect,
+    version: string,
+    automaticRelease: AutomaticRelease,
+) {
+    return auditedSubmissionWrite(null, async (tx) => {
+        const { appId } = baseline
+        await lockAppAutoUpdates(tx, appId)
+        const current = await currentPublishedSubmission(appId, tx)
+        if (
+            current?.id !== baseline.id ||
+            current.claimId !== claim.id ||
+            Bun.semver.order(version, current.version) <= 0 ||
+            (await appAutoUpdatesPaused(appId, tx))
+        )
+            return { result: null }
+
+        const [existing] = await tx
+            .select({ id: submissions.id })
+            .from(submissions)
+            .where(
+                and(
+                    eq(submissions.appId, appId),
+                    eq(submissions.version, version),
+                ),
+            )
+            .limit(1)
+        if (existing) return { result: null }
+        const [active] = await tx
+            .select({ id: submissions.id })
+            .from(submissions)
+            .where(
+                and(
+                    eq(submissions.appId, appId),
+                    isNotNull(submissions.automaticRelease),
+                    inArray(submissions.status, [
+                        'submitted',
+                        'validating',
+                        'approved',
+                        'publishing',
+                    ]),
+                ),
+            )
+            .limit(1)
+        if (active) return { result: null }
+
+        const inserted = await insertCandidate(
+            tx,
+            {
+                ...current.request,
+                requestId: randomUUID(),
+                commit: automaticRelease.commit,
+                version,
+            },
+            claim,
+            automaticRelease,
+        )
+        return inserted ?? { result: null }
+    })
+}
+
+async function insertCandidate(
+    tx: DatabaseTransaction,
+    request: SubmissionInput,
+    claim: typeof claims.$inferSelect,
+    automaticRelease?: AutomaticRelease,
+) {
+    const namespace = await namespaceRevision(request.appId, claim, tx)
+    const event = submissionEvent(
+        1,
+        'submitted',
+        automaticRelease ? null : claim.submitterId,
+    )
+    const [row] = await tx
+        .insert(submissions)
+        .values({
+            id: request.requestId,
+            submitterId: claim.submitterId,
+            claimId: claim.id,
+            namespaceRevision: namespace,
+            request,
+            appId: request.appId,
+            version: request.version,
+            status: event.status,
+            history: [event],
+            revision: event.revision,
+            nextCheckAt: new Date(),
+            buildKey: randomUUID(),
+            automaticRelease,
+        })
+        .onConflictDoNothing()
+        .returning()
+    return row && { result: { id: row.id }, audit: submissionAudit(row, event) }
 }

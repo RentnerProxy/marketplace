@@ -1,6 +1,18 @@
 {
     "submissions": {
         "title": "Apps indienen",
+        "autoUpdates": {
+            "title": "Automatische updates",
+            "enabled": "Geschikte releases kunnen automatisch worden bijgewerkt.",
+            "paused": "Automatische updates zijn gepauzeerd voor deze app.",
+            "pause": "Automatische updates pauzeren",
+            "resume": "Automatische updates hervatten",
+            "loadError": "De instelling voor automatische updates kon niet worden geladen."
+        },
+        "feedback": {
+            "autoUpdatesPaused": "Automatische updates zijn voor deze app gepauzeerd.",
+            "autoUpdatesResumed": "Automatische updates zijn voor deze app hervat."
+        },
         "steps": {
             "proofTitle": "Repository aantonen",
             "proofDescription": "Vraag een eigendomsbewijs aan en zet de waarde in de repository. Daarna kun je vanuit deze repository indienen.",

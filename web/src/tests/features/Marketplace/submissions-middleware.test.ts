@@ -18,6 +18,12 @@ const access = vi.fn(async (_action: string) => ({ userId: actor }))
 const rateLimit = vi.fn(async (_input: object) => {})
 const request = vi.fn<() => Request>()
 const service = vi.fn(async (..._parameters: unknown[]) => ({ id }))
+const autoUpdateStatus = vi.fn(async (_appId: string) => ({ paused: false }))
+const setAutoUpdates = vi.fn(
+    async (input: { paused: boolean }, _actor: string) => ({
+        paused: input.paused,
+    }),
+)
 const decide = vi.fn(
     async (
         _input: unknown,
@@ -34,6 +40,13 @@ vi.mock('@tanstack/react-start/server', () => ({ getRequest: request }))
 vi.mock('@/server/Marketplace/account-access.service.ts', () => ({
     requireMarketplaceAccountAccessService: access,
 }))
+vi.mock(
+    '@/server/Marketplace/Submissions/auto-update-settings.service.ts',
+    () => ({
+        getAppAutoUpdateStatusService: autoUpdateStatus,
+        setAppAutoUpdatesPausedService: setAutoUpdates,
+    }),
+)
 vi.mock('@/server/Marketplace/Submissions/decision.service.ts', () => ({
     decideCandidateService: decide,
     stopSubmissionService: service,
@@ -167,4 +180,47 @@ test('separates review and namespace access and rechecks the approving actor', a
     await expect(call(api.reviewSubmissionHandler, decision)).rejects.toThrow(
         'submissionConflict',
     )
+})
+
+test('requires a reviewer and a same-origin request to pause an app', async () => {
+    const data = { appId: submission.appId, paused: true }
+    await expect(
+        call(api.getAppAutoUpdateStatusHandler, { appId: data.appId }),
+    ).resolves.toEqual({
+        paused: false,
+    })
+    expect(autoUpdateStatus).toHaveBeenCalledWith(data.appId)
+
+    await expect(
+        call(api.setAppAutoUpdatesPausedHandler, data),
+    ).resolves.toEqual({ paused: true })
+    expect(setAutoUpdates).toHaveBeenCalledWith(data, actor)
+    expect(rateLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+            scope: 'marketplace-auto-updates',
+            identifiers: [actor],
+        }),
+    )
+    expect(access.mock.calls.map(([action]) => action)).toEqual([
+        'review',
+        'review',
+    ])
+
+    access.mockRejectedValueOnce(new Error('forbidden'))
+    await expect(
+        call(api.setAppAutoUpdatesPausedHandler, data),
+    ).rejects.toThrow('forbidden')
+    request.mockReturnValue(
+        new Request(origin, {
+            method: 'POST',
+            headers: {
+                origin: 'https://another.example.test',
+                'sec-fetch-site': 'cross-site',
+            },
+        }),
+    )
+    await expect(
+        call(api.setAppAutoUpdatesPausedHandler, data),
+    ).rejects.toThrow()
+    expect(setAutoUpdates).toHaveBeenCalledTimes(1)
 })

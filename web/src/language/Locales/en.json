@@ -67,6 +67,14 @@
         "removeAssignment": "Remove assignment",
         "noAssignment": "Assignment removed",
         "actionFailed": "Action failed",
+        "autoUpdates": {
+            "title": "Automatic updates",
+            "enabled": "Eligible releases can be published automatically.",
+            "paused": "Automatic updates are paused for this app.",
+            "pause": "Pause automatic updates",
+            "resume": "Resume automatic updates",
+            "loadError": "The automatic update setting could not be loaded."
+        },
         "status": {
             "submitted": "Submitted",
             "validating": "Validating",
@@ -96,6 +104,8 @@
             "approvalRevoked": "The reviewer no longer has permission to approve this candidate."
         },
         "feedback": {
+            "autoUpdatesPaused": "Automatic updates paused for this app.",
+            "autoUpdatesResumed": "Automatic updates resumed for this app.",
             "claim": "The ownership proof is ready.",
             "submit": "The version is queued for validation.",
             "approve": "The exact version was approved.",

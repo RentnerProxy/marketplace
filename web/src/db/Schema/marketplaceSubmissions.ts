@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
     check,
+    boolean,
     customType,
     index,
     integer,
@@ -11,6 +12,8 @@ import {
 } from 'drizzle-orm/pg-core'
 import type { Publication } from '@rentnerproxy/app-contracts'
 import type {
+    AutomaticApproval,
+    AutomaticRelease,
     PublicationRun,
     SubmissionApproval,
     SubmissionEvent,
@@ -79,6 +82,15 @@ export const marketplacePublisherReceipts = appSchema.table(
     ],
 )
 
+export const marketplaceAppAutoUpdates = appSchema.table(
+    'marketplace_app_auto_updates',
+    {
+        appId: varchar('app_id', { length: 97 }).primaryKey(),
+        paused: boolean('paused').default(false).notNull(),
+        nextPollAt: timestamp('next_poll_at', { withTimezone: true }),
+    },
+)
+
 export const marketplaceSubmissions = appSchema.table(
     'marketplace_submissions',
     {
@@ -115,6 +127,13 @@ export const marketplaceSubmissions = appSchema.table(
         publicationRetryAt: timestamp('publication_retry_at', {
             withTimezone: true,
         }),
+        automaticRelease:
+            submissionJsonb('automatic_release').$type<AutomaticRelease>(),
+        automaticApproval:
+            submissionJsonb('automatic_approval').$type<AutomaticApproval>(),
+        publicationDispatchAt: timestamp('publication_dispatch_at', {
+            withTimezone: true,
+        }),
     },
     (table) => [
         check(
@@ -143,5 +162,22 @@ export const marketplaceSubmissions = appSchema.table(
             table.createdAt,
         ),
         index('marketplace_submission_history_idx').on(table.createdAt),
+        uniqueIndex('marketplace_submission_automatic_release_idx')
+            .on(
+                table.appId,
+                table.claimId,
+                sql`(${table.automaticRelease}->>'id')`,
+            )
+            .where(sql`${table.automaticRelease} is not null`),
+        index('marketplace_submission_registered_app_idx')
+            .on(table.appId, table.claimId)
+            .where(
+                sql`${table.status} = 'published' and ${table.publication} is not null`,
+            ),
+        index('marketplace_submission_publication_dispatch_idx')
+            .on(table.publicationDispatchAt)
+            .where(
+                sql`${table.status} = 'approved' and ${table.publicationDispatchAt} is not null`,
+            ),
     ],
 )

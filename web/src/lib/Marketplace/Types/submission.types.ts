@@ -61,3 +61,11 @@ export type SubmissionEvent = {
 
 export type PublicationRun = Publication['run']
 export type SubmissionApproval = Approval
+
+export type AutomaticRelease = { id: string; tag: string; commit: string }
+
+export type AutomaticApproval = {
+    baselineId: string
+    baselineCatalogRevision: number
+    baselineCandidateId: string
+}

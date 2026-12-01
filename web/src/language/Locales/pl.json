@@ -1,6 +1,18 @@
 {
     "submissions": {
         "title": "Zgłoś aplikacje",
+        "autoUpdates": {
+            "title": "Automatyczne aktualizacje",
+            "enabled": "Kwalifikujące się wydania mogą być aktualizowane automatycznie.",
+            "paused": "Automatyczne aktualizacje tej aplikacji są wstrzymane.",
+            "pause": "Wstrzymaj automatyczne aktualizacje",
+            "resume": "Wznów automatyczne aktualizacje",
+            "loadError": "Nie udało się wczytać ustawienia automatycznych aktualizacji."
+        },
+        "feedback": {
+            "autoUpdatesPaused": "Wstrzymano automatyczne aktualizacje tej aplikacji.",
+            "autoUpdatesResumed": "Wznowiono automatyczne aktualizacje tej aplikacji."
+        },
         "steps": {
             "proofTitle": "Potwierdź repozytorium",
             "proofDescription": "Poproś o dowód własności i zapisz wartość w repozytorium. Potem możesz zgłaszać z tego repozytorium.",

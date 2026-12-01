@@ -140,11 +140,12 @@ export async function verifySubmissionReceipt(
                 sealed.release.packages.map(({ manifest }) => manifest.target),
                 request.targets,
             ) ||
-            sealed.release.packages.some(
-                ({ manifest }) =>
-                    !isDeepStrictEqual(manifest.display, request.display) ||
-                    manifest.configSchema !== request.configSchema,
-            )
+            (!submission.automaticRelease &&
+                sealed.release.packages.some(
+                    ({ manifest }) =>
+                        !isDeepStrictEqual(manifest.display, request.display) ||
+                        manifest.configSchema !== request.configSchema,
+                ))
         )
             throw new InvalidCandidateError('invalidEvidence')
         return { candidate: sealed, report: receipt.report, bundle, evidence }

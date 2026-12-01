@@ -18,3 +18,8 @@ export const CANDIDATE_PIPELINE = {
 } as const
 
 export const SUBMISSION_PAGE_SIZE = 20
+
+export const MARKETPLACE_AUTO_UPDATES = {
+    releasePollMs: 10 * 60_000,
+    dispatchRetryMs: 2 * 60_000,
+} as const
