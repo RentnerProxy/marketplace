@@ -29,27 +29,30 @@ impl Worker {
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             command.env("LLVM_PROFILE_FILE", profile);
         }
-        if signing {
-            // These deterministic seeds signed the checked-in legacy fixture.
-            for (name, seed) in [
-                ("APP_CATALOG_TARGETS_KEY", 3),
-                ("APP_CATALOG_SNAPSHOT_KEY", 4),
-                ("APP_CATALOG_TIMESTAMP_KEY", 5),
-            ] {
-                let pem = SigningKey::from_bytes(&[seed; 32])
-                    .to_pkcs8_pem(Default::default())
-                    .unwrap();
-                command.env(name, pem.as_str());
-            }
-        }
         let mut child = command.spawn().unwrap();
         let input = child.stdin.take();
         let output = BufReader::new(child.stdout.take().unwrap());
-        Self {
+        let mut worker = Self {
             child,
             input,
             output,
+        };
+        if signing {
+            worker.configure(true, &[4, 5, 3]);
         }
+        worker
+    }
+
+    fn configure(&mut self, publication: bool, seeds: &[u8]) {
+        self.send(json!({"type": "configure", "publication": publication}));
+        // These deterministic seeds signed the checked-in legacy fixture.
+        for seed in seeds {
+            let pem = SigningKey::from_bytes(&[*seed; 32])
+                .to_pkcs8_pem(Default::default())
+                .unwrap();
+            self.send_bytes(pem.as_bytes());
+        }
+        assert_eq!(self.receive(), json!({"type": "ready"}));
     }
 
     fn input(&mut self) -> &mut ChildStdin {
@@ -91,7 +94,18 @@ impl Worker {
     }
 
     fn read(&mut self, root: &[u8], files: &Files) -> Value {
-        self.start_read(root);
+        self.read_at(root, files, NOW, false)
+    }
+
+    fn read_at(
+        &mut self,
+        root: &[u8],
+        files: &Files,
+        now: &str,
+        allow_expired_roles: bool,
+    ) -> Value {
+        self.send(json!({"type": "read", "now": now, "allowExpiredRoles": allow_expired_roles, "nextRoot": false}));
+        self.send_bytes(root);
         let mut requests = Vec::new();
         let reply = loop {
             let reply = self.receive();
@@ -149,6 +163,89 @@ impl Worker {
         self.input.take();
         self.child.wait().unwrap()
     }
+}
+
+#[test]
+fn renews_only_snapshot_and_timestamp_with_two_role_keys() {
+    let mut worker = Worker::spawn(false);
+    worker.configure(false, &[4, 5]);
+    let mut files = legacy();
+    let root = files[ROOT].clone();
+    let now = "2026-11-06T01:00:00Z";
+    assert_eq!(
+        worker.read_at(&root, &files, now, true),
+        json!({"type": "catalog", "generation": 1})
+    );
+    let catalog = worker.receive_bytes(16 * 1024 * 1024);
+    worker.update(1, b"", None, &Files::new());
+    worker.error("Missing catalog signing keys");
+    worker.send(json!({"type": "renew", "generation": 1, "now": now}));
+    let changes = worker.files();
+    assert_eq!(
+        changes.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["metadata/2.snapshot.json", TIMESTAMP]
+    );
+    files.extend(changes);
+    assert_eq!(
+        worker.read_at(&root, &files, now, false),
+        json!({"type": "catalog", "generation": 2})
+    );
+    assert_eq!(worker.receive_bytes(16 * 1024 * 1024), catalog);
+    worker.send(json!({"type": "renew", "generation": 2, "now": now}));
+    assert!(worker.files().is_empty());
+
+    let maintenance = "2027-01-26T00:00:00Z";
+    assert_eq!(
+        worker.read_at(&root, &files, maintenance, true)["type"],
+        "catalog"
+    );
+    worker.receive_bytes(16 * 1024 * 1024);
+    worker.send(json!({"type": "renew", "generation": 3, "now": maintenance}));
+    worker.error("Targets maintenance is required");
+    assert!(worker.finish().success());
+}
+
+#[test]
+fn renewal_requires_the_authorized_key_for_each_role() {
+    let mut worker = Worker::spawn(false);
+    worker.configure(false, &[5, 4]);
+    let files = legacy();
+    assert_eq!(worker.read(&files[ROOT], &files)["type"], "catalog");
+    worker.receive_bytes(16 * 1024 * 1024);
+    worker.send(json!({"type": "renew", "generation": 1, "now": NOW}));
+    worker.error("Signing key is not authorized for snapshot");
+    assert!(worker.finish().success());
+}
+
+#[test]
+fn publishing_maintenance_requires_targets_or_root_work() {
+    let mut worker = Worker::spawn(true);
+    let mut files = legacy();
+    let root = files[ROOT].clone();
+    assert_eq!(worker.read(&root, &files)["type"], "catalog");
+    worker.receive_bytes(16 * 1024 * 1024);
+
+    worker.send(json!({"type": "maintain", "generation": 1, "now": NOW, "nextRoot": true}));
+    worker.send_bytes(&root);
+    assert!(worker.files().is_empty());
+
+    let now = "2027-01-17T00:00:00Z";
+    assert_eq!(worker.read_at(&root, &files, now, true)["type"], "catalog");
+    worker.receive_bytes(16 * 1024 * 1024);
+    worker.send(json!({"type": "maintain", "generation": 2, "now": now, "nextRoot": false}));
+    let changes = worker.files();
+    assert_eq!(
+        changes.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "metadata/2.snapshot.json",
+            "metadata/2.targets.json",
+            TIMESTAMP
+        ]
+    );
+    files.extend(changes);
+    assert_eq!(worker.read_at(&root, &files, now, false)["type"], "catalog");
+    worker.receive_bytes(16 * 1024 * 1024);
+    assert!(worker.finish().success());
 }
 
 impl Drop for Worker {
@@ -306,6 +403,11 @@ fn worker_rejects_invalid_command_framing_and_out_of_scope_icon_paths() {
         .write_all(&4097_u32.to_be_bytes())
         .unwrap();
     assert!(!oversized.finish().success());
+
+    let mut key = Worker::spawn(false);
+    key.send(json!({"type": "configure", "publication": false}));
+    key.input().write_all(&4097_u32.to_be_bytes()).unwrap();
+    assert!(!key.finish().success());
 
     let mut truncated = Worker::spawn(false);
     truncated.input().write_all(&[0, 0]).unwrap();

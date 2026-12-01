@@ -2,7 +2,8 @@ import { afterEach, expect, spyOn, test } from 'bun:test'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import type { z } from 'zod'
 import fixtures from '@rentnerproxy/app-contracts/fixtures.json'
@@ -19,10 +20,12 @@ import { withCandidateBundle } from '../../../../../.github/scripts/release/app-
 import {
     type CatalogCore,
     openCatalogCore,
+    type RenewalKeys,
     type SigningKeys,
 } from '../../../../../.github/scripts/release/app-catalog/catalog-core.ts'
 import {
     loadDistributionCatalog,
+    maintainDistributionCatalog,
     publishCatalogQueue,
     refreshDistributionCatalog,
 } from '../../../../../.github/scripts/release/app-catalog/publisher.ts'
@@ -51,7 +54,7 @@ afterEach(async () => {
     ])
 })
 
-function nativeCore(keys: SigningKeys) {
+function nativeCore(keys: SigningKeys | RenewalKeys) {
     const core = openCatalogCore(keys)
     processes.push(core)
     return core
@@ -329,6 +332,61 @@ function online(c: ReturnType<typeof credentials>) {
         timestamp: c.timestamp[0].pem,
     }
 }
+
+test('bootstraps a catalog from private stdin into a new directory only', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'app-catalog-bootstrap-'))
+    directories.push(directory)
+    const bootstrapCredentials = credentials()
+    const root = rootBytes(bootstrapCredentials, new Date())
+    const { snapshot, timestamp, targets } = online(bootstrapCredentials)
+    const destination = join(directory, 'new catalog')
+    const launcher = process.platform !== 'win32'
+    const script = fileURLToPath(
+        new URL(
+            `../../../../../.github/scripts/release/app-catalog/${launcher ? 'sign.sh' : 'run.ts'}`,
+            import.meta.url,
+        ),
+    )
+
+    async function launch(path: string) {
+        const command = launcher
+            ? ['bash']
+            : [process.execPath, '--no-env-file']
+        const input = Buffer.from([snapshot, timestamp, targets, ''].join('\0'))
+        try {
+            const child = Bun.spawn([...command, script, 'bootstrap', path], {
+                stdin: launcher ? 'ignore' : input,
+                stdout: 'ignore',
+                stderr: 'ignore',
+                env: {
+                    PATH: [
+                        dirname(process.execPath),
+                        process.env.PATH ?? '',
+                    ].join(delimiter),
+                    APP_CATALOG_TRUSTED_ROOT: root.toString('base64'),
+                    APP_CATALOG_CORE_BIN: process.env.APP_CATALOG_CORE_BIN,
+                    LLVM_PROFILE_FILE: process.env.LLVM_PROFILE_FILE,
+                    ...(launcher && {
+                        APP_CATALOG_SNAPSHOT_KEY: snapshot,
+                        APP_CATALOG_TIMESTAMP_KEY: timestamp,
+                        APP_CATALOG_TARGETS_KEY: targets,
+                    }),
+                },
+            })
+            return await child.exited
+        } finally {
+            input.fill(0)
+        }
+    }
+
+    expect(await launch(destination)).toBe(0)
+    const installedRoot = join(destination, 'metadata', '1.root.json')
+    expect(await readFile(installedRoot)).toEqual(root)
+    expect(await launch(destination)).toBe(1)
+    expect(await launch(join(directory, 'invalid\nname'))).toBe(1)
+    expect(await readFile(installedRoot)).toEqual(root)
+})
+
 function reader(files: ReadonlyMap<string, Buffer>) {
     return (path: string) => Promise.resolve(files.get(path) ?? null)
 }
@@ -737,6 +795,11 @@ async function publicationFixture(
         timestampExpiry: () =>
             Date.parse(storedState().timestamp.signed.expires),
         rootSigners: c.root,
+        renewalCore: () =>
+            nativeCore({
+                snapshot: c.snapshot[0].pem,
+                timestamp: c.timestamp[0].pem,
+            }),
         nextRun: () => {
             currentRun = { ...currentRun, runId: '5552' }
         },
@@ -898,9 +961,9 @@ test('publisher refresh renews a due timestamp while the Marketplace is unreacha
         createdAt: new Date(Date.now() - 13 * hour),
     })
     fixture.faults.marketplace = true
-    const { core, distribution, root } = fixture.options
+    const { distribution, root } = fixture.options
     expect(fixture.timestampExpiry() - Date.now()).toBeLessThan(36 * hour)
-    await refreshDistributionCatalog(core, distribution, root)
+    await refreshDistributionCatalog(fixture.renewalCore(), distribution, root)
     expect(fixture.events).toEqual(['promoted'])
     expect(fixture.timestampExpiry() - Date.now()).toBeGreaterThan(47 * hour)
     await expectFailure(
@@ -910,7 +973,7 @@ test('publisher refresh renews a due timestamp while the Marketplace is unreacha
     expect(fixture.events).toEqual(['promoted'])
 })
 
-test('publisher refresh atomically rotates an expired installed root before ordinary reads resume', async () => {
+test('publisher maintenance atomically rotates an expired installed root before ordinary reads resume', async () => {
     const fixture = await publicationFixture([], {
         createdAt: new Date(Date.now() - 366 * day),
     })
@@ -930,7 +993,7 @@ test('publisher refresh atomically rotates an expired installed root before ordi
         ),
         'Expired root',
     )
-    await refreshDistributionCatalog(core, distribution, root, nextRoot)
+    await maintainDistributionCatalog(core, distribution, root, nextRoot)
     expect(fixture.events).toEqual(['promoted'])
     expect(fixture.catalog().revision).toBe(1)
 })

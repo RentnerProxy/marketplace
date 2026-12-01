@@ -100,6 +100,33 @@ export async function refreshDistributionCatalog(
     core: CatalogCore,
     distribution: Distribution,
     root: Buffer,
+) {
+    const head = await distribution.head()
+    const trusted = await loadDistributionCatalog(
+        core,
+        distribution,
+        root,
+        head,
+        {
+            allowExpiredRoles: true,
+        },
+    )
+    const files = await core.renew(trusted)
+    if (!files.size) return
+    await promoteVerifiedMetadata(
+        core,
+        distribution,
+        root,
+        head,
+        trusted,
+        files,
+    )
+}
+
+export async function maintainDistributionCatalog(
+    core: CatalogCore,
+    distribution: Distribution,
+    root: Buffer,
     nextRoot?: Buffer,
 ) {
     const head = await distribution.head()
@@ -113,10 +140,37 @@ export async function refreshDistributionCatalog(
             nextRoot,
         },
     )
-    const files = await core.update(trusted, undefined, {
+    const files = await core.maintain(trusted, {
         nextRoot,
     })
     if (!files.size) return
+    await promoteVerifiedMetadata(
+        core,
+        distribution,
+        root,
+        head,
+        trusted,
+        files,
+    )
+}
+
+async function promoteVerifiedMetadata(
+    core: CatalogCore,
+    distribution: Distribution,
+    root: Buffer,
+    head: string,
+    trusted: TrustedCatalog,
+    files: ReadonlyMap<string, Buffer>,
+) {
+    const verified = await core.read(
+        (path, maxBytes) =>
+            Promise.resolve(
+                files.get(path) ?? distribution.readAt(head, path, maxBytes),
+            ),
+        root,
+    )
+    if (!isDeepStrictEqual(verified.catalog, trusted.catalog))
+        throw new Error('Metadata renewal changed the catalog contents')
     const updatedHead = await distribution.promote(head, files)
     await loadDistributionCatalog(core, distribution, root, updatedHead)
 }

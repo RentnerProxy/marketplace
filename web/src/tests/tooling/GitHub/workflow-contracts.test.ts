@@ -156,7 +156,7 @@ test('catalog publication builds the locked native signer before issuing credent
     )
     const token = steps.findIndex((step) => step.id === 'distribution')
     const publish = steps.findIndex((step) =>
-        step.run?.endsWith('app-catalog/run.ts publish'),
+        step.run?.endsWith('app-catalog/sign.sh publish'),
     )
     expect(build).toBeGreaterThanOrEqual(0)
     expect(token).toBeGreaterThan(build)
@@ -166,35 +166,61 @@ test('catalog publication builds the locked native signer before issuing credent
 
 test('catalog metadata renewal needs neither the Marketplace nor the publication switch', async () => {
     const publication = await workflow('app-catalog-publish')
-    const job = publication.jobs.publish!
-    const steps = job.steps
-    const token = steps.findIndex((step) => step.id === 'distribution')
-    const refresh = steps.findIndex((step) =>
-        step.run?.endsWith('app-catalog/run.ts refresh'),
+    const renewal = publication.jobs.renew!
+    const publicationJob = publication.jobs.publish!
+    const steps = publicationJob.steps
+    const token = renewal.steps.findIndex((step) => step.id === 'distribution')
+    const build = renewal.steps.findIndex((step) =>
+        step.run?.includes(
+            'cargo build --locked --release -p marketplace-app-catalog',
+        ),
+    )
+    const refresh = renewal.steps.findIndex((step) =>
+        step.run?.endsWith('app-catalog/sign.sh refresh'),
+    )
+    const maintain = steps.findIndex((step) =>
+        step.run?.endsWith('app-catalog/sign.sh maintain'),
     )
     const network = steps.findIndex((step) => step.id === 'private-network')
     const publish = steps.findIndex((step) =>
-        step.run?.endsWith('app-catalog/run.ts publish'),
+        step.run?.endsWith('app-catalog/sign.sh publish'),
     )
+    expect(build).toBeGreaterThanOrEqual(0)
+    expect(token).toBeGreaterThan(build)
     expect(refresh).toBeGreaterThan(token)
-    expect(network).toBeGreaterThan(refresh)
+    expect(maintain).toBeGreaterThanOrEqual(0)
+    expect(network).toBeGreaterThan(maintain)
     expect(publish).toBeGreaterThan(network)
 
-    expect(Object.keys(steps[refresh]?.env ?? {}).toSorted()).toEqual([
+    expect(Object.keys(renewal.steps[refresh]?.env ?? {}).toSorted()).toEqual([
         'APP_CATALOG_DISTRIBUTION_TOKEN',
-        'APP_CATALOG_NEXT_ROOT',
         'APP_CATALOG_SNAPSHOT_KEY',
-        'APP_CATALOG_TARGETS_KEY',
         'APP_CATALOG_TIMESTAMP_KEY',
         'APP_CATALOG_TRUSTED_ROOT',
     ])
-    expect(steps[refresh]).not.toHaveProperty('if')
-    // A job-level `if` cannot read environment variables, so it must not gate on any.
-    expect(job.if).toBe(
-        "github.repository == 'RentnerProxy/marketplace' && github.ref == 'refs/heads/main'",
+    expect(JSON.stringify(renewal)).not.toMatch(
+        /APP_CATALOG_(?:TARGETS_KEY|PUBLISHER_|WARP_|ENABLED)|id-token|app-catalog-pipeline/,
     )
+    expect(publicationJob.needs).toBe('renew')
+    expect(publication.on).toHaveProperty('schedule')
+    expect(publication.on).toHaveProperty('workflow_dispatch')
+    expect(publication.concurrency).toMatchObject({
+        'cancel-in-progress': false,
+    })
+    expect(renewal.if).toBe(
+        "github.event_name == 'schedule' && github.repository == 'RentnerProxy/marketplace' && github.ref == 'refs/heads/main'",
+    )
+    expect(publicationJob.if).toContain("github.ref == 'refs/heads/main'")
+    for (const index of [maintain, publish])
+        expect(steps[index]?.env).toHaveProperty('APP_CATALOG_TARGETS_KEY')
     for (const index of [network, publish])
         expect(steps[index]?.if).toBe("vars.APP_CATALOG_ENABLED == 'true'")
+
+    const launcher = await read('.github/scripts/release/app-catalog/sign.sh')
+    expect(launcher).toContain("printf '%s\\0'")
+    expect(launcher).toContain(
+        'unset APP_CATALOG_SNAPSHOT_KEY APP_CATALOG_TIMESTAMP_KEY APP_CATALOG_TARGETS_KEY',
+    )
 })
 
 test.each(['image', 'release'])(

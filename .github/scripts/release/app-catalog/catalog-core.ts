@@ -5,11 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { Catalog } from '@rentnerproxy/app-contracts'
 
-export type SigningKeys = {
-    targets: string
-    snapshot: string
-    timestamp: string
-}
+type SigningKey = string | Uint8Array
+export type RenewalKeys = { snapshot: SigningKey; timestamp: SigningKey }
+export type SigningKeys = RenewalKeys & { targets: SigningKey }
 export type TrustedCatalog = { catalog: Catalog }
 
 type CatalogRead = (
@@ -31,11 +29,20 @@ export interface CatalogCore {
         next: Catalog | undefined,
         options?: UpdateOptions,
     ): Promise<ReadonlyMap<string, Buffer>>
+    renew(
+        state: TrustedCatalog,
+        now?: Date,
+    ): Promise<ReadonlyMap<string, Buffer>>
+    maintain(
+        state: TrustedCatalog,
+        options?: CatalogOptions,
+    ): Promise<ReadonlyMap<string, Buffer>>
     bootstrap(root: Buffer, now?: Date): Promise<ReadonlyMap<string, Buffer>>
     close(): Promise<void>
 }
 
 const maxControlBytes = 4096
+export const maxSigningKeyBytes = 4096
 const maxRootBytes = 512 * 1024
 const maxCatalogBytes = 16 * 1024 * 1024
 const maxIconBytes = 2 * 1024 * 1024
@@ -50,6 +57,7 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const generationSchema = z.number().int().positive()
 const pathSchema = z.strictObject({ path: z.string().max(192) })
 const responseSchema = z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('ready') }),
     z.strictObject({
         type: z.literal('request'),
         path: pathSchema.shape.path,
@@ -125,15 +133,10 @@ function binaryPath() {
     return path
 }
 
-function catalogEnvironment(keys?: SigningKeys) {
+function catalogEnvironment() {
     const profile = process.env.LLVM_PROFILE_FILE
     return {
         ...(profile && { LLVM_PROFILE_FILE: profile }),
-        ...(keys && {
-            APP_CATALOG_TARGETS_KEY: keys.targets,
-            APP_CATALOG_SNAPSHOT_KEY: keys.snapshot,
-            APP_CATALOG_TIMESTAMP_KEY: keys.timestamp,
-        }),
     }
 }
 
@@ -226,14 +229,30 @@ function catalogFromBytes(bytes: Uint8Array): Catalog {
     return envelope as Catalog
 }
 
-export function openCatalogCore(keys?: SigningKeys): CatalogCore {
+export function openCatalogCore(keys?: SigningKeys | RenewalKeys): CatalogCore {
+    const publication = keys !== undefined && 'targets' in keys
+    const provided = keys ? [keys.snapshot, keys.timestamp] : []
+    if (publication) provided.push(keys.targets)
+    if (
+        provided.some((key) => {
+            const length =
+                typeof key === 'string'
+                    ? Buffer.byteLength(key)
+                    : key.byteLength
+            return length === 0 || length > maxSigningKeyBytes
+        })
+    )
+        throw new Error('Invalid catalog signing key size')
     const child = Bun.spawn([binaryPath()], {
-        env: catalogEnvironment(keys),
+        env: catalogEnvironment(),
         stdin: 'pipe',
         stdout: 'pipe',
         stderr: 'ignore',
         windowsHide: true,
     })
+    const pendingKeys = provided.map((key) =>
+        typeof key === 'string' ? Buffer.from(key, 'utf8') : Buffer.from(key),
+    )
     const reader = new FrameReader(child.stdout)
     let checkpoint: { state: TrustedCatalog; generation: number } | undefined
     let interrupted: ((error: Error) => void) | undefined
@@ -273,7 +292,7 @@ export function openCatalogCore(keys?: SigningKeys): CatalogCore {
             activity()
         })
         try {
-            return await Promise.race([run(), stopped])
+            return await Promise.race([runConfigured(run), stopped])
         } catch (error) {
             if (error instanceof CatalogRejection) throw error
             terminate()
@@ -286,11 +305,32 @@ export function openCatalogCore(keys?: SigningKeys): CatalogCore {
         }
     }
 
-    async function sendFrame(bytes: Uint8Array) {
+    async function runConfigured<T>(run: () => Promise<T>) {
+        if (pendingKeys.length) {
+            try {
+                await sendControl({ type: 'configure', publication })
+                for (const key of pendingKeys) {
+                    // oxlint-disable-next-line no-await-in-loop -- Keep each private frame ordered.
+                    await sendFrame(key, true)
+                }
+                if ((await response()).type !== 'ready') throw invalidFrame()
+            } finally {
+                clearKeys()
+            }
+        }
+        return run()
+    }
+
+    function clearKeys() {
+        for (const key of pendingKeys) key.fill(0)
+        pendingKeys.length = 0
+    }
+
+    async function sendFrame(bytes: Uint8Array, sensitive = false) {
         if (unavailable || closing)
             throw new TransportFailure('Catalog core is closed')
         activity?.()
-        const combined = bytes.byteLength <= maxControlBytes
+        const combined = !sensitive && bytes.byteLength <= maxControlBytes
         const header = Buffer.allocUnsafe(4 + (combined ? bytes.byteLength : 0))
         header.writeUInt32BE(bytes.byteLength)
         if (combined) header.set(bytes, 4)
@@ -372,6 +412,7 @@ export function openCatalogCore(keys?: SigningKeys): CatalogCore {
             }
         } finally {
             clearTimeout(timer)
+            clearKeys()
             await reader.cancel()
         }
     }
@@ -473,6 +514,34 @@ export function openCatalogCore(keys?: SigningKeys): CatalogCore {
                     // oxlint-disable-next-line no-await-in-loop -- each icon has its own raw frame
                     await sendFrame(bytes)
                 }
+                return receiveFiles()
+            })
+        },
+        async renew(state, now) {
+            if (state !== checkpoint?.state)
+                throw new Error('Stale or foreign trusted catalog state')
+            const { generation } = checkpoint
+            const time = now?.toISOString()
+            return operation(async () => {
+                await sendControl({ type: 'renew', generation, now: time })
+                return receiveFiles()
+            })
+        },
+        async maintain(state, options = {}) {
+            if (state !== checkpoint?.state)
+                throw new Error('Stale or foreign trusted catalog state')
+            const { generation } = checkpoint
+            const now = options.now?.toISOString()
+            const nextRoot =
+                options.nextRoot && boundInput(options.nextRoot, maxRootBytes)
+            return operation(async () => {
+                await sendControl({
+                    type: 'maintain',
+                    generation,
+                    now,
+                    nextRoot: nextRoot !== undefined,
+                })
+                if (nextRoot) await sendFrame(nextRoot)
                 return receiveFiles()
             })
         },
