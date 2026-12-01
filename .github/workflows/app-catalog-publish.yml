@@ -90,27 +90,13 @@ jobs:
                   APP_CATALOG_SNAPSHOT_KEY: ${{ secrets.APP_CATALOG_SNAPSHOT_KEY }}
                   APP_CATALOG_TIMESTAMP_KEY: ${{ secrets.APP_CATALOG_TIMESTAMP_KEY }}
               run: bash .github/scripts/release/app-catalog/sign.sh maintain
-            - name: Connect to the private Marketplace publisher network
-              id: private-network
-              if: vars.APP_CATALOG_ENABLED == 'true'
-              env:
-                  APP_CATALOG_WARP_TEAM: ${{ vars.APP_CATALOG_WARP_TEAM }}
-                  APP_CATALOG_WARP_VNET: ${{ vars.APP_CATALOG_WARP_VNET }}
-                  APP_CATALOG_WARP_CLIENT_ID: ${{ secrets.APP_CATALOG_WARP_CLIENT_ID }}
-                  APP_CATALOG_WARP_CLIENT_SECRET: ${{ secrets.APP_CATALOG_WARP_CLIENT_SECRET }}
-              run: bash .github/scripts/release/app-catalog/warp.sh connect
             - name: Verify, publish and reconcile
               if: vars.APP_CATALOG_ENABLED == 'true'
               env:
                   GH_TOKEN: ${{ github.token }}
-                  APP_CATALOG_PUBLISHER_IP: ${{ vars.APP_CATALOG_PUBLISHER_IP }}
-                  APP_CATALOG_PUBLISHER_CA: ${{ vars.APP_CATALOG_PUBLISHER_CA }}
                   APP_CATALOG_DISTRIBUTION_TOKEN: ${{ steps.distribution.outputs.token }}
                   APP_CATALOG_TRUSTED_ROOT: ${{ vars.APP_CATALOG_TRUSTED_ROOT }}
                   APP_CATALOG_TARGETS_KEY: ${{ secrets.APP_CATALOG_TARGETS_KEY }}
                   APP_CATALOG_SNAPSHOT_KEY: ${{ secrets.APP_CATALOG_SNAPSHOT_KEY }}
                   APP_CATALOG_TIMESTAMP_KEY: ${{ secrets.APP_CATALOG_TIMESTAMP_KEY }}
               run: bash .github/scripts/release/app-catalog/sign.sh publish
-            - name: Remove the runner from the private publisher network
-              if: always() && steps.private-network.outcome != 'skipped'
-              run: bash .github/scripts/release/app-catalog/warp.sh disconnect
