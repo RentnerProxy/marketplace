@@ -148,6 +148,13 @@
       "when": 1795827144788,
       "tag": "0020_app_store_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796151659796,
+      "tag": "0021_rapid_blockbuster",
+      "breakpoints": true
     }
   ]
 }

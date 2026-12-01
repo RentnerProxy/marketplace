@@ -14,7 +14,10 @@ import { PERMISSIONS } from '@/config/permissions.config.ts'
 import { db } from '@/db'
 import { marketplaceSubmissions, users } from '@/db/schema.ts'
 import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts'
-import type { CatalogRevocation } from '@/lib/Marketplace/catalogPublication.ts'
+import {
+    catalogPublicationQueueLimit,
+    type CatalogRevocation,
+} from '@/lib/Marketplace/catalogPublication.ts'
 import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
 import { requireMutationPermissionService } from '@/server/Auth/transaction-authorization.service.ts'
 import {
@@ -175,7 +178,7 @@ export async function listCatalogPublicationWorkService() {
             createdAt,
             id,
         )
-        .limit(20)
+        .limit(catalogPublicationQueueLimit)
     return rows
 }
 

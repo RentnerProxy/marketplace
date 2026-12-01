@@ -38,7 +38,7 @@ pub fn execute_native(json: &[u8], binary: Option<&[u8]>) -> CoreResult<WorkerRe
     // run through the subprocess transport. The host environment is untouched.
     let context = OperationContext::cleanup();
     match request["operation"].as_str() {
-        Some("restoreStateGet") => {}
+        Some("restoreStateGet" | "publisherReplayReceipt") => {}
         Some("statBackground")
             if request.get("legacyRoot").is_none() && request.get("legacyPath").is_none() => {}
         Some("capacity")

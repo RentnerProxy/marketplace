@@ -5,6 +5,7 @@ mod fence;
 pub(crate) mod files;
 mod journal_session;
 mod native;
+mod publisher_replay;
 #[path = "storage/recovery.rs"]
 mod recovery;
 mod restore_journal;
@@ -65,6 +66,7 @@ pub fn execute_ref(request: &Value, context: &OperationContext) -> CoreResult<Va
     match string(request, "operation")? {
         "prepareDirectories" => files::prepare(request),
         "statBackground" => files::stat_background(request, context),
+        "publisherReplayReceipt" => publisher_replay::execute(request, context),
         "syncTree" => {
             let directories_only = match request.get("directoriesOnly") {
                 None => false,

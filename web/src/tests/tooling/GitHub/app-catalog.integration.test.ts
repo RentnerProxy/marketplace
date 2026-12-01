@@ -9,9 +9,10 @@ import fixtures from '@rentnerproxy/app-contracts/fixtures.json'
 import { parseApproval, parseCatalog } from '@rentnerproxy/app-contracts'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { assetNames } from '@/lib/Marketplace/candidateEvidence.ts'
-import type {
-    catalogPublicationRequest,
-    catalogPublicationWork,
+import {
+    catalogPublicationRefusalStatus,
+    type catalogPublicationRequest,
+    type catalogPublicationWork,
 } from '@/lib/Marketplace/catalogPublication.ts'
 import { sealCandidate } from '../../../../../.github/scripts/ci/app-candidates/evidence.ts'
 import { withCandidateBundle } from '../../../../../.github/scripts/release/app-catalog/artifact.ts'
@@ -25,6 +26,7 @@ import {
     publishCatalogQueue,
     refreshDistributionCatalog,
 } from '../../../../../.github/scripts/release/app-catalog/publisher.ts'
+import { PublicationResponseError } from '../../../../../.github/scripts/release/app-catalog/marketplace.ts'
 import {
     candidateBuild,
     candidateEvidenceFixture,
@@ -508,6 +510,8 @@ async function publicationFixture(
     const publisherReads = new Map<string, Set<string>>()
     const faults = {
         marketplace: false,
+        getRefused: false,
+        authorizeReplyRefused: false,
         promotion: false,
         receipt: false,
         readOnce: false,
@@ -619,11 +623,23 @@ async function publicationFixture(
         const { release } = approval.candidate
         switch (input.operation) {
             case 'get':
+                if (faults.getRefused)
+                    throw new PublicationResponseError(
+                        catalogPublicationRefusalStatus,
+                    )
                 return work
-            case 'defer':
-                expect(input.revision).toBe(work.revision)
+            case 'defer': {
+                const ownNewClaim =
+                    work.status === 'publishing' &&
+                    work.run?.runId === currentRun.runId &&
+                    work.run.attempt === currentRun.attempt &&
+                    work.revision === input.revision + 1
+                expect(input.revision === work.revision || ownNewClaim).toBe(
+                    true,
+                )
                 deferrals.push(input.revision)
                 return { status: work.status }
+            }
             case 'authorizeDraftCleanup':
                 expect(work.run?.runId).toBe(input.previousRun.runId)
                 expect(work.revocation).not.toBeNull()
@@ -636,6 +652,10 @@ async function publicationFixture(
                 if (work.run?.runId !== currentRun.runId) work.revision++
                 work.status = 'publishing'
                 work.run = currentRun
+                if (faults.authorizeReplyRefused)
+                    throw new PublicationResponseError(
+                        catalogPublicationRefusalStatus,
+                    )
                 return { approval, bundle, evidence, revision: work.revision }
             case 'published': {
                 // Inspect fixture storage independently of calls made by the publisher.
@@ -694,6 +714,9 @@ async function publicationFixture(
             : core,
         distribution,
         marketplace: request as PublisherOptions['marketplace'],
+        get run() {
+            return currentRun
+        },
         withBundle: async (handoff, use) => {
             const { release } = handoff.approval.candidate
             if (release.version === faults.bundleVersion)
@@ -719,6 +742,46 @@ async function publicationFixture(
         },
     }
 }
+
+test('confirms that refused queue work was removed before skipping it', async () => {
+    const fixture = await publicationFixture(['1.0.0'])
+    const original = fixture.options.marketplace
+    fixture.options.marketplace = (input) => {
+        if (input.operation === 'get') {
+            fixture.approvals[0]!.status = 'withdrawn'
+            fixture.faults.getRefused = true
+        }
+        return original(input)
+    }
+    await publishCatalogQueue(fixture.options)
+    expect(fixture.deferrals).toHaveLength(0)
+    expect(fixture.events).toHaveLength(0)
+})
+
+test('reports the refusal when the queue still contains the work', async () => {
+    const fixture = await publicationFixture(['1.0.0'])
+    fixture.faults.getRefused = true
+    await expect(publishCatalogQueue(fixture.options)).rejects.toBeInstanceOf(
+        PublicationResponseError,
+    )
+    expect(fixture.deferrals).toHaveLength(1)
+    expect(fixture.events).toHaveLength(0)
+})
+
+test('reports and defers an authorization whose reply was lost after the claim', async () => {
+    const fixture = await publicationFixture(['1.0.0'])
+    const work = fixture.approvals[0]!
+    const originalRevision = work.revision
+    fixture.faults.authorizeReplyRefused = true
+
+    await expectFailure(
+        publishCatalogQueue(fixture.options),
+        'Marketplace publication request failed',
+    )
+    expect(work.status).toBe('publishing')
+    expect(work.revision).toBe(originalRevision + 1)
+    expect(fixture.deferrals).toEqual([originalRevision])
+})
 
 test('publishes two dual-target approved app versions with catalog readback before recording', async () => {
     const fixture = await publicationFixture(['1.0.0', '2.0.0'])

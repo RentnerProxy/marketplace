@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
-import { commit } from '@rentnerproxy/app-contracts/schemas'
+import { commit, githubId } from '@rentnerproxy/app-contracts/schemas'
 import { CANDIDATE_PIPELINE as pipeline } from '../../../../web/src/config/submissions.config.ts'
 import { requireDriverCheckout } from '../../ci/app-candidates/context.ts'
 import { withCandidateBundle } from './artifact.ts'
@@ -127,6 +127,13 @@ async function publishCatalog(core: CatalogCore, root: Buffer) {
     await publishCatalogQueue({
         distribution,
         marketplace,
+        run: {
+            runId: githubId.parse(process.env.GITHUB_RUN_ID),
+            attempt: z
+                .int()
+                .positive()
+                .parse(Number(githubId.parse(process.env.GITHUB_RUN_ATTEMPT))),
+        },
         root,
         core,
         withBundle: (handoff, use) =>

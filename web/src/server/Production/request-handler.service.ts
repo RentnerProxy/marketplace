@@ -4,6 +4,7 @@ import {
 } from './assets.service.ts'
 import {
     BACKUP_REQUEST_IDLE_TIMEOUT_SECONDS,
+    createProductionCatalogPublicationRefusal,
     getRequestProxyMetadataService,
     isLocalProductionHealthcheckService,
     isLocalRealtimeHealthProbeService,
@@ -11,6 +12,7 @@ import {
     usesBackupStreamingPolicyService,
 } from './proxy.service.ts'
 import { addProductionSecurityHeadersService } from './security-headers.service.ts'
+import { isCatalogPublicationPost } from '@/server/Marketplace/Submissions/publication-http-policy.ts'
 import type { ProductionRequestHandlerConfig } from './production.types.ts'
 import {
     REALTIME_PUBLISH_PATH,
@@ -80,6 +82,8 @@ export function createProductionRequestHandlerService(
             )
         }
         if (!proxyMetadata) {
+            if (isCatalogPublicationPost(request.method, url.pathname))
+                return createProductionCatalogPublicationRefusal(isHttps)
             return addProductionSecurityHeadersService(
                 new Response(
                     'Die Anfrage kann nicht sicher zugeordnet werden.',

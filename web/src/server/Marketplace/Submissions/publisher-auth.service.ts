@@ -1,4 +1,9 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import {
+    createRemoteJWKSet,
+    customFetch,
+    jwtVerify,
+    type JWTVerifyGetKey,
+} from 'jose'
 import { z } from 'zod'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import {
@@ -13,11 +18,50 @@ import {
     candidateApiPath,
     githubJson,
     githubNumericId,
+    readBoundedBytes,
 } from './github.service.ts'
 import { SubmissionConflictError } from './submission-store.service.ts'
 
 const issuer = 'https://token.actions.githubusercontent.com'
-const keys = createRemoteJWKSet(new URL(issuer + '/.well-known/jwks'))
+export const publisherClockToleranceSeconds = 10
+const jwksCooldownMs = 30_000
+const jwksMaxBytes = 64 * 1024
+const jwksDocument = z.object({ keys: z.array(z.looseObject({})).min(1) })
+
+export function createCatalogPublisherJwkSet() {
+    let retryAt = 0
+    return createRemoteJWKSet(new URL(issuer + '/.well-known/jwks'), {
+        timeoutDuration: 3_000,
+        cacheMaxAge: 10 * 60_000,
+        cooldownDuration: jwksCooldownMs,
+        [customFetch]: async (url, options) => {
+            if (performance.now() < retryAt)
+                throw new PublisherAuthenticationError()
+            try {
+                const response = await fetch(url, {
+                    ...options,
+                    redirect: 'error',
+                })
+                if (response.status !== 200) {
+                    void response.body?.cancel().catch(() => undefined)
+                    throw new PublisherAuthenticationError()
+                }
+                const bytes = await readBoundedBytes(response, jwksMaxBytes)
+                const document = jwksDocument.parse(
+                    JSON.parse(
+                        new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+                    ),
+                )
+                return Response.json(document)
+            } catch {
+                retryAt = performance.now() + jwksCooldownMs
+                throw new PublisherAuthenticationError()
+            }
+        },
+    })
+}
+
+const keys = createCatalogPublisherJwkSet()
 const branchRef = 'refs/heads/' + pipeline.branch
 const event = z.enum(['schedule', 'workflow_dispatch'])
 
@@ -37,6 +81,7 @@ const publisherClaims = z.object({
     run_attempt: githubId.transform(Number).pipe(z.int().positive()),
     iat: z.int(),
     exp: z.int(),
+    jti: z.string(),
 })
 
 export class PublisherAuthenticationError extends Error {}
@@ -44,7 +89,7 @@ export class PublisherAuthenticationError extends Error {}
 export async function authenticateCatalogPublisherService(
     request: Request,
     getKey: JWTVerifyGetKey = keys,
-): Promise<Publication['run']> {
+) {
     const authorization = request.headers.get('authorization')
     const match =
         authorization && authorization.length <= 8192
@@ -59,19 +104,24 @@ export async function authenticateCatalogPublisherService(
             issuer,
             audience: catalogPublisherAudience,
             algorithms: ['RS256'],
-            requiredClaims: ['nbf', 'iat', 'exp'],
-            clockTolerance: 10,
+            requiredClaims: ['nbf', 'iat', 'exp', 'jti'],
+            clockTolerance: publisherClockToleranceSeconds,
             maxTokenAge: '5 minutes',
         })
         const claims = publisherClaims.parse(payload)
         if (claims.exp <= claims.iat || claims.exp - claims.iat > 600)
             throw new PublisherAuthenticationError()
         return {
-            repositoryId: claims.repository_id,
-            workflowCommit: claims.workflow_sha,
-            workflowPath: catalogPublisherWorkflow,
-            runId: claims.run_id,
-            attempt: claims.run_attempt,
+            run: {
+                repositoryId: claims.repository_id,
+                workflowCommit: claims.workflow_sha,
+                workflowPath: catalogPublisherWorkflow,
+                runId: claims.run_id,
+                attempt: claims.run_attempt,
+            } satisfies Publication['run'],
+            jti: claims.jti,
+            issued: claims.iat,
+            expires: claims.exp,
         }
     } catch {
         throw new PublisherAuthenticationError()
