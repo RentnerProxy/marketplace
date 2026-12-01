@@ -1,4 +1,5 @@
 mod cargo_fetch;
+mod review_rights;
 
 use rentnerproxy_app_pipeline::{
     dependency, evidence, package, publication, sandbox, sbom, smoke, source,
@@ -13,6 +14,8 @@ fn execute(operation: &str, input: Value) -> io::Result<Value> {
     if operation == "stage-cargo-fetch" {
         cargo_fetch::stage(serde_json::from_value(input)?)?;
         Ok(Value::Null)
+    } else if operation == "auto-update-rights" {
+        review_rights::compare(serde_json::from_value(input)?).map(Value::Bool)
     } else if let Some(command) = operation.strip_prefix("evidence-") {
         evidence::execute(command, input)
     } else if let Some(command) = operation.strip_prefix("source-") {
