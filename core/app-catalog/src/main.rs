@@ -1,5 +1,6 @@
 mod candidate_zip;
 mod ipc;
+mod renewal;
 
 use ipc::{
     CATALOG_LIMIT, Command, FILE_TOTAL_LIMIT, FilePath, FileReply, ICON_LIMIT, ICON_TOTAL_LIMIT,
@@ -16,18 +17,29 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-use zeroize::Zeroizing;
 
 struct Worker<R, W> {
     pipe: Pipe<R, W>,
-    keys: Result<SigningKeys, CatalogError>,
-    trusted: Option<(u64, TrustedCatalog)>,
+    keys: Option<Keys>,
+    trusted: Option<Checkpoint>,
+}
+
+enum Keys {
+    Publication(Box<SigningKeys>),
+    Renewal(Box<renewal::Keys>),
+}
+
+struct Checkpoint {
+    generation: u64,
+    catalog: TrustedCatalog,
+    metadata: renewal::Metadata,
 }
 
 impl<R: BufRead, W: Write> Worker<R, W> {
     fn run(&mut self) -> io::Result<()> {
         while let Some(command) = self.pipe.command()? {
             match command {
+                Command::Configure { publication } => self.configure(publication)?,
                 Command::Read {
                     now,
                     allow_expired_roles,
@@ -40,10 +52,58 @@ impl<R: BufRead, W: Write> Worker<R, W> {
                     icons,
                 } => self.update(generation, now, next_root, icons)?,
                 Command::Bootstrap { now } => self.bootstrap(now)?,
+                Command::Renew { generation, now } => self.renew(generation, now)?,
+                Command::Maintain {
+                    generation,
+                    now,
+                    next_root,
+                } => self.maintain(generation, now, next_root)?,
             }
             self.pipe.flush()?;
         }
         Ok(())
+    }
+
+    fn configure(&mut self, publication: bool) -> io::Result<()> {
+        if self.keys.is_some() || self.trusted.is_some() {
+            return Err(invalid_frame());
+        }
+        let snapshot = self.pipe.secret_bytes()?;
+        let timestamp = self.pipe.secret_bytes()?;
+        let targets = publication.then(|| self.pipe.secret_bytes()).transpose()?;
+        let result = (|| {
+            let snapshot = pem(&snapshot)?;
+            let timestamp = pem(&timestamp)?;
+            match targets {
+                Some(targets) => SigningKeys::from_pem(pem(&targets)?, snapshot, timestamp)
+                    .map(Box::new)
+                    .map(Keys::Publication),
+                None => renewal::Keys::from_pem(snapshot, timestamp)
+                    .map(Box::new)
+                    .map(Keys::Renewal),
+            }
+        })();
+        match result {
+            Ok(keys) => {
+                self.keys = Some(keys);
+                self.pipe.send_control(Reply::Ready)
+            }
+            Err(error) => self.send_error(&error),
+        }
+    }
+
+    fn publication_keys(&self) -> Result<&SigningKeys, CatalogError> {
+        match &self.keys {
+            Some(Keys::Publication(keys)) => Ok(keys),
+            _ => Err(CatalogError::new("Missing catalog signing keys")),
+        }
+    }
+
+    fn checkpoint(&self, generation: u64) -> Result<&Checkpoint, CatalogError> {
+        self.trusted
+            .as_ref()
+            .filter(|state| state.generation == generation)
+            .ok_or_else(|| CatalogError::new("Stale trusted catalog generation"))
     }
 
     fn optional_root(&mut self, present: bool) -> io::Result<Option<Vec<u8>>> {
@@ -64,6 +124,7 @@ impl<R: BufRead, W: Write> Worker<R, W> {
         };
         let mut requests = 0;
         let mut failure = None;
+        let mut metadata = renewal::ReadMetadata::default();
         let result = read_catalog(
             |path, max_bytes| {
                 requests += 1;
@@ -72,37 +133,89 @@ impl<R: BufRead, W: Write> Worker<R, W> {
                 } else {
                     request_file(&mut self.pipe, path, max_bytes)
                 };
-                bytes.unwrap_or_else(|error| {
+                let bytes = bytes.unwrap_or_else(|error| {
                     failure.get_or_insert(error);
                     Err(CatalogError::new("Catalog file transport failed"))
-                })
+                });
+                if let Ok(Some(bytes)) = &bytes {
+                    metadata.retain(path, bytes);
+                }
+                bytes
             },
             &pinned_root,
             ReadOptions {
                 now,
                 allow_expired_roles,
                 next_root: next_root.as_deref(),
-                previous: self.trusted.as_ref().map(|(_, state)| state),
+                previous: self.trusted.as_ref().map(|state| &state.catalog),
             },
         );
         if let Some(error) = failure {
             return Err(error);
         }
-        let state = match result {
+        let (catalog, metadata) = match result.and_then(|catalog| {
+            let metadata = metadata.verified()?;
+            Ok((catalog, metadata))
+        }) {
             Ok(state) => state,
             Err(error) => return self.send_error(&error),
         };
         let generation = self
             .trusted
             .as_ref()
-            .map_or(1, |(previous, _)| previous + 1);
-        if generation > MAX_GENERATION || state.catalog_bytes().len() > CATALOG_LIMIT {
+            .map_or(1, |previous| previous.generation + 1);
+        if generation > MAX_GENERATION || catalog.catalog_bytes().len() > CATALOG_LIMIT {
             return Err(invalid_frame());
         }
         self.pipe.send_control(Reply::Catalog { generation })?;
-        self.pipe.send_bytes(state.catalog_bytes())?;
-        self.trusted = Some((generation, state));
+        self.pipe.send_bytes(catalog.catalog_bytes())?;
+        self.trusted = Some(Checkpoint {
+            generation,
+            catalog,
+            metadata,
+        });
         Ok(())
+    }
+
+    fn renew(&mut self, generation: u64, now: Option<String>) -> io::Result<()> {
+        let result = (|| {
+            let Some(Keys::Renewal(keys)) = &self.keys else {
+                return Err(CatalogError::new("Missing catalog renewal keys"));
+            };
+            self.checkpoint(generation)?
+                .metadata
+                .renew(keys, parse_now(now.as_deref())?)
+        })();
+        self.send_result(result)
+    }
+
+    fn maintain(
+        &mut self,
+        generation: u64,
+        now: Option<String>,
+        next_root: bool,
+    ) -> io::Result<()> {
+        let next_root = self.optional_root(next_root)?;
+        let result = (|| {
+            let state = self.checkpoint(generation)?;
+            let keys = self.publication_keys()?;
+            let now = parse_now(now.as_deref())?;
+            let next_root = next_root.as_deref();
+            if !state.metadata.targets_due(now, next_root)? {
+                return Ok(BTreeMap::new());
+            }
+            update_catalog(
+                &state.catalog,
+                state.catalog.catalog_bytes(),
+                keys,
+                UpdateOptions {
+                    now,
+                    next_root,
+                    icons: &BTreeMap::new(),
+                },
+            )
+        })();
+        self.send_result(result)
     }
 
     fn update(
@@ -129,11 +242,7 @@ impl<R: BufRead, W: Write> Worker<R, W> {
             icons.insert(path, bytes);
         }
         let result = (|| {
-            let (_, state) = self
-                .trusted
-                .as_ref()
-                .filter(|(current, _)| *current == generation)
-                .ok_or_else(|| CatalogError::new("Stale trusted catalog generation"))?;
+            let state = &self.checkpoint(generation)?.catalog;
             let next = if catalog.is_empty() {
                 state.catalog_bytes()
             } else {
@@ -142,7 +251,7 @@ impl<R: BufRead, W: Write> Worker<R, W> {
             update_catalog(
                 state,
                 next,
-                self.keys.as_ref().map_err(Clone::clone)?,
+                self.publication_keys()?,
                 UpdateOptions {
                     now: parse_now(now.as_deref())?,
                     next_root: next_root.as_deref(),
@@ -155,13 +264,8 @@ impl<R: BufRead, W: Write> Worker<R, W> {
 
     fn bootstrap(&mut self, now: Option<String>) -> io::Result<()> {
         let root = self.pipe.bytes(ROOT_LIMIT)?;
-        let result = (|| {
-            bootstrap_catalog(
-                &root,
-                self.keys.as_ref().map_err(Clone::clone)?,
-                parse_now(now.as_deref())?,
-            )
-        })();
+        let result =
+            (|| bootstrap_catalog(&root, self.publication_keys()?, parse_now(now.as_deref())?))();
         self.send_result(result)
     }
 
@@ -246,16 +350,8 @@ fn parse_now(value: Option<&str>) -> Result<OffsetDateTime, CatalogError> {
     }
 }
 
-fn load_keys() -> Result<SigningKeys, CatalogError> {
-    let read = |name| {
-        env::var(name)
-            .map(Zeroizing::new)
-            .map_err(|_| CatalogError::new("Missing catalog signing keys"))
-    };
-    let targets = read("APP_CATALOG_TARGETS_KEY")?;
-    let snapshot = read("APP_CATALOG_SNAPSHOT_KEY")?;
-    let timestamp = read("APP_CATALOG_TIMESTAMP_KEY")?;
-    SigningKeys::from_pem(&targets, &snapshot, &timestamp)
+fn pem(bytes: &[u8]) -> Result<&str, CatalogError> {
+    std::str::from_utf8(bytes).map_err(|_| CatalogError::new("Invalid signing key encoding"))
 }
 
 fn main() -> ExitCode {
@@ -287,7 +383,7 @@ fn run_worker() -> io::Result<()> {
             BufReader::new(io::stdin().lock()),
             BufWriter::new(io::stdout().lock()),
         ),
-        keys: load_keys(),
+        keys: None,
         trusted: None,
     };
     worker.run()

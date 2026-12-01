@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, BufRead, Write};
+use zeroize::Zeroizing;
 
 const CONTROL_LIMIT: usize = 4096;
+pub const KEY_LIMIT: usize = 4096;
 pub const ROOT_LIMIT: usize = 512 * 1024;
 pub const CATALOG_LIMIT: usize = 16 * 1024 * 1024;
 pub const ICON_LIMIT: usize = 2 * 1024 * 1024;
@@ -28,6 +30,9 @@ pub const MAX_GENERATION: u64 = (1 << 53) - 1;
     deny_unknown_fields
 )]
 pub enum Command {
+    Configure {
+        publication: bool,
+    },
     Read {
         now: Option<String>,
         allow_expired_roles: bool,
@@ -42,6 +47,15 @@ pub enum Command {
     Bootstrap {
         now: Option<String>,
     },
+    Renew {
+        generation: u64,
+        now: Option<String>,
+    },
+    Maintain {
+        generation: u64,
+        now: Option<String>,
+        next_root: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -51,6 +65,7 @@ pub enum Command {
     rename_all_fields = "camelCase"
 )]
 pub enum Reply<'a> {
+    Ready,
     Request { path: &'a str, max_bytes: usize },
     Catalog { generation: u64 },
     Files { count: usize },
@@ -94,7 +109,17 @@ impl<R: BufRead, W: Write> Pipe<R, W> {
         self.next_frame(max)?.ok_or_else(invalid_frame)
     }
 
-    fn next_frame(&mut self, max: usize) -> io::Result<Option<Vec<u8>>> {
+    pub fn secret_bytes(&mut self) -> io::Result<Zeroizing<Vec<u8>>> {
+        let length = self
+            .frame_length(KEY_LIMIT)?
+            .filter(|length| *length != 0)
+            .ok_or_else(invalid_frame)?;
+        let mut bytes = Zeroizing::new(vec![0; length]);
+        self.reader.read_exact(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn frame_length(&mut self, max: usize) -> io::Result<Option<usize>> {
         let mut prefix = [0; 4];
         match self.reader.read_exact(&mut prefix[..1]) {
             Ok(()) => (),
@@ -106,7 +131,14 @@ impl<R: BufRead, W: Write> Pipe<R, W> {
         if len > max {
             return Err(invalid_frame());
         }
-        let mut bytes = vec![0; len];
+        Ok(Some(len))
+    }
+
+    fn next_frame(&mut self, max: usize) -> io::Result<Option<Vec<u8>>> {
+        let Some(length) = self.frame_length(max)? else {
+            return Ok(None);
+        };
+        let mut bytes = vec![0; length];
         self.reader.read_exact(&mut bytes)?;
         Ok(Some(bytes))
     }

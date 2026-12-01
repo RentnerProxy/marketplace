@@ -7,12 +7,16 @@ import { requireDriverCheckout } from '../../ci/app-candidates/context.ts'
 import { withCandidateBundle } from './artifact.ts'
 import {
     openCatalogCore,
+    maxSigningKeyBytes,
     type CatalogCore,
-    type SigningKeys,
 } from './catalog-core.ts'
 import { createDistribution } from './distribution.ts'
 import { marketplacePublisher } from './marketplace.ts'
-import { publishCatalogQueue, refreshDistributionCatalog } from './publisher.ts'
+import {
+    maintainDistributionCatalog,
+    publishCatalogQueue,
+    refreshDistributionCatalog,
+} from './publisher.ts'
 
 function setting(name: string) {
     const value = process.env[name]
@@ -29,11 +33,42 @@ function rootBytes(value: string) {
     return bytes
 }
 
-function signingKeys(): SigningKeys {
-    return {
-        targets: setting('APP_CATALOG_TARGETS_KEY'),
-        snapshot: setting('APP_CATALOG_SNAPSHOT_KEY'),
-        timestamp: setting('APP_CATALOG_TIMESTAMP_KEY'),
+async function openWorkflowCatalogCore(publication: boolean) {
+    // The launcher writes NUL-terminated PEM fields and closes the private pipe.
+    const keyCount = publication ? 3 : 2
+    const payload = Buffer.alloc(keyCount * (maxSigningKeyBytes + 1))
+    let written = 0
+    try {
+        for await (const chunk of Bun.stdin.stream()) {
+            try {
+                if (chunk.byteLength > payload.byteLength - written)
+                    throw new Error('Invalid catalog signing input size')
+                payload.set(chunk, written)
+                written += chunk.byteLength
+            } finally {
+                chunk.fill(0)
+            }
+        }
+        const received = payload.subarray(0, written)
+        let start = 0
+        function key() {
+            const end = received.indexOf(0, start)
+            if (end <= start || end - start > maxSigningKeyBytes)
+                throw new Error('Invalid catalog signing input')
+            const value = received.subarray(start, end)
+            start = end + 1
+            return value
+        }
+        const snapshot = key()
+        const timestamp = key()
+        const keys = publication
+            ? { snapshot, timestamp, targets: key() }
+            : { snapshot, timestamp }
+        if (start !== received.byteLength)
+            throw new Error('Unexpected catalog signing input')
+        return openCatalogCore(keys)
+    } finally {
+        payload.fill(0)
     }
 }
 
@@ -103,9 +138,21 @@ async function refreshCatalog(core: CatalogCore, root: Buffer) {
     const distribution = createDistribution(
         setting('APP_CATALOG_DISTRIBUTION_TOKEN'),
     )
+    try {
+        await refreshDistributionCatalog(core, distribution, root)
+    } catch (error) {
+        throw new MetadataRefreshError(error)
+    }
+    console.log('Signed catalog metadata is current')
+}
+
+async function maintainCatalog(core: CatalogCore, root: Buffer) {
+    const distribution = createDistribution(
+        setting('APP_CATALOG_DISTRIBUTION_TOKEN'),
+    )
     const next = process.env.APP_CATALOG_NEXT_ROOT?.trim()
     try {
-        await refreshDistributionCatalog(
+        await maintainDistributionCatalog(
             core,
             distribution,
             root,
@@ -146,21 +193,34 @@ async function main() {
     const [command, destination, ...rest] = process.argv.slice(2)
     if (
         rest.length ||
-        !['bootstrap', 'refresh', 'publish'].includes(command ?? '') ||
+        !['bootstrap', 'refresh', 'maintain', 'publish'].includes(
+            command ?? '',
+        ) ||
         (command === 'bootstrap' ? !destination : destination !== undefined)
     )
         throw new Error(
-            'Expected bootstrap <new-directory>, refresh or publish',
+            'Expected bootstrap <new-directory>, refresh, maintain or publish',
         )
+    if (
+        command === 'bootstrap' &&
+        (!destination?.trim() ||
+            Buffer.byteLength(destination) > 4096 ||
+            /\p{Cc}/u.test(destination))
+    )
+        throw new Error('Invalid bootstrap destination directory')
 
     if (command !== 'bootstrap') await requireCatalogWorkflow()
+    if (command === 'refresh' && process.env.GITHUB_EVENT_NAME !== 'schedule')
+        throw new Error('Catalog renewal requires a scheduled workflow run')
     const root = rootBytes(setting('APP_CATALOG_TRUSTED_ROOT'))
-    const core = openCatalogCore(signingKeys())
+    const core = await openWorkflowCatalogCore(command !== 'refresh')
     try {
         if (command === 'bootstrap' && destination) {
             await bootstrap(core, destination, root)
         } else if (command === 'refresh') {
             await refreshCatalog(core, root)
+        } else if (command === 'maintain') {
+            await maintainCatalog(core, root)
         } else {
             await publishCatalog(core, root)
         }
