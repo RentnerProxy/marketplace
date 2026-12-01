@@ -43,8 +43,13 @@ test('publisher scopes its OIDC token and CA to the private POST', async () => {
             Response.json({ value: 'header.claims.signature' }),
         )
         .mockResolvedValueOnce(Response.json({ items: [] }))
+        .mockResolvedValueOnce(
+            Response.json({ value: 'header.nextclaims.signature' }),
+        )
+        .mockResolvedValueOnce(Response.json({ items: [] }))
 
     const publish = marketplacePublisher(environment)
+    expect(await publish({ operation: 'queue' })).toEqual({ items: [] })
     expect(await publish({ operation: 'queue' })).toEqual({ items: [] })
 
     const identityUrl = new URL(environment.ACTIONS_ID_TOKEN_REQUEST_URL)
@@ -62,5 +67,9 @@ test('publisher scopes its OIDC token and CA to the private POST', async () => {
             rejectUnauthorized: true,
         },
         redirect: 'error',
+    })
+    expect(fetch.mock.calls[2]?.[0]).toEqual(identityUrl)
+    expect(fetch.mock.calls[3]?.[1]).toMatchObject({
+        headers: { Authorization: 'Bearer header.nextclaims.signature' },
     })
 })

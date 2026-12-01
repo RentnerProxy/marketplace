@@ -1,6 +1,11 @@
 import { PRODUCTION_HTTP_LIMITS } from '@/config/production-server.config.ts'
 import { REALTIME_WS_PATH } from '@/lib/Realtime/realtimeProtocol.ts'
 import {
+    catalogPublicationMaxRequestBytes,
+    catalogPublicationRefusal,
+    isCatalogPublicationPost,
+} from '@/server/Marketplace/Submissions/publication-http-policy.ts'
+import {
     getTrustedForwardedProtocol,
     getValidatedClientIpService,
     isLoopbackIpService,
@@ -54,6 +59,13 @@ function createProxyErrorResponse(
     )
 }
 
+export function createProductionCatalogPublicationRefusal(isHttps: boolean) {
+    return addProductionSecurityHeadersService(
+        catalogPublicationRefusal(),
+        isHttps,
+    )
+}
+
 export async function proxyToInternalAppService(
     request: Request,
     proxyMetadata: ProductionRequestProxyMetadata,
@@ -85,7 +97,13 @@ export async function proxyToInternalAppService(
     headers.set('x-forwarded-proto', proxyMetadata.publicProtocol)
     headers.set('x-app-client-ip', proxyMetadata.clientIp)
 
-    const bodyLimit = getProxyBodyLimit(request.method, incomingUrl.pathname)
+    const isCatalogPublication = isCatalogPublicationPost(
+        request.method,
+        incomingUrl.pathname,
+    )
+    const bodyLimit = isCatalogPublication
+        ? catalogPublicationMaxRequestBytes
+        : getProxyBodyLimit(request.method, incomingUrl.pathname)
     const declaredContentLength = request.headers.get('content-length')
     const declaredBodySize = declaredContentLength
         ? Number(declaredContentLength)
@@ -98,6 +116,8 @@ export async function proxyToInternalAppService(
             declaredBodySize < 0 ||
             declaredBodySize > bodyLimit)
     ) {
+        if (isCatalogPublication)
+            return createProductionCatalogPublicationRefusal(isHttps)
         return createProxyErrorResponse(
             413,
             'Der Request-Body ist zu groß.',
@@ -149,6 +169,8 @@ export async function proxyToInternalAppService(
             signal: proxySignal,
         })
     } catch (error) {
+        if (isCatalogPublication)
+            return createProductionCatalogPublicationRefusal(isHttps)
         if (bodyLimitExceeded) {
             return createProxyErrorResponse(
                 413,
@@ -168,6 +190,10 @@ export async function proxyToInternalAppService(
         throw error
     }
 
+    if (isCatalogPublication && !response.ok) {
+        void response.body?.cancel().catch(() => undefined)
+        return createProductionCatalogPublicationRefusal(isHttps)
+    }
     return addProductionSecurityHeadersService(
         response,
         isHttps,

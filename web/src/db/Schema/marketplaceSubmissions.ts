@@ -68,6 +68,17 @@ export const marketplaceOfficialApps = appSchema.table(
     },
 )
 
+export const marketplacePublisherReceipts = appSchema.table(
+    'marketplace_publisher_receipts',
+    {
+        digest: varchar('digest', { length: 64 }).primaryKey(),
+        expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    },
+    (table) => [
+        index('marketplace_publisher_receipt_expiry_idx').on(table.expiresAt),
+    ],
+)
+
 export const marketplaceSubmissions = appSchema.table(
     'marketplace_submissions',
     {

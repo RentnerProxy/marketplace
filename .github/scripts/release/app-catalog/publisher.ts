@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { z } from 'zod'
 import type { Catalog } from '@rentnerproxy/app-contracts'
-import type {
-    catalogPublicationQueue,
-    catalogPublicationWork,
-    publicationHandoff,
+import {
+    catalogPublicationQueueLimit,
+    catalogPublicationRefusalStatus,
+    type catalogPublicationQueue,
+    type catalogPublicationWork,
+    type publicationHandoff,
 } from '../../../../web/src/lib/Marketplace/catalogPublication.ts'
 import { runAppPipeline } from '../../native-tools.ts'
 import type { CatalogCore, TrustedCatalog } from './catalog-core.ts'
@@ -21,12 +23,14 @@ type Distribution = ReturnType<typeof createDistribution>
 type Marketplace = ReturnType<typeof marketplacePublisher>
 type Identity = Pick<QueueItem, 'submissionId' | 'approvalRevision'>
 type PriorRun = Pick<NonNullable<Work['run']>, 'runId' | 'attempt'>
-type ObserveRevision = (revision: number) => void
+type ObservedWork = { revision: number; run: PriorRun | null }
+type ObserveWork = (work: ObservedWork) => void
 type CatalogReadOptions = Parameters<CatalogCore['read']>[2]
 
 interface PublisherOptions {
     distribution: Distribution
     marketplace: Marketplace
+    run: PriorRun
     root: Buffer
     core: CatalogCore
     withBundle: <T>(
@@ -39,8 +43,43 @@ type PublicationAction =
     'idle' | 'publish' | 'revoke' | 'revokePrior' | 'recordPrior' | 'inspect'
 type RecoveryAction = 'revoke' | 'discardDraft' | 'reset' | 'publish'
 
-function isConflict(error: unknown) {
-    return error instanceof PublicationResponseError && error.status === 409
+function matchesRun(candidate: PriorRun | null, current: PriorRun) {
+    return (
+        candidate?.runId === current.runId &&
+        candidate.attempt === current.attempt
+    )
+}
+
+async function isNoLongerQueued(
+    marketplace: Marketplace,
+    error: unknown,
+    identity: Identity,
+    observed: ObservedWork,
+    run: PriorRun,
+) {
+    if (!(error instanceof PublicationResponseError)) return false
+    if (error.status === 409) return true
+    if (error.status !== catalogPublicationRefusalStatus) return false
+
+    try {
+        const { items } = await marketplace({ operation: 'queue' })
+        const item = items.find(
+            ({ submissionId }) => submissionId === identity.submissionId,
+        )
+        // A missing item in a full page may still be queued on the server.
+        if (!item) return items.length < catalogPublicationQueueLimit
+        if (item.approvalRevision !== identity.approvalRevision) return true
+        if (item.revision === observed.revision) return false
+
+        const claimedByCurrentRun =
+            item.kind === 'recover' &&
+            item.revision === observed.revision + 1 &&
+            matchesRun(item.run, run) &&
+            !matchesRun(observed.run, run)
+        return !claimedByCurrentRun
+    } catch {
+        return false
+    }
 }
 
 export async function loadDistributionCatalog(
@@ -83,7 +122,7 @@ export async function refreshDistributionCatalog(
 }
 
 export async function publishCatalogQueue(options: PublisherOptions) {
-    const { distribution, marketplace, root, core } = options
+    const { distribution, marketplace, run, root, core } = options
     const { items } = await marketplace({ operation: 'queue' })
     const deadline = Date.now() + 12 * 60_000
     const failures: unknown[] = []
@@ -92,21 +131,41 @@ export async function publishCatalogQueue(options: PublisherOptions) {
         if (Date.now() >= deadline) break
         const { submissionId, approvalRevision } = item
         const identity = { submissionId, approvalRevision }
-        let revision = item.revision
+        let observed: ObservedWork = item
         try {
             // oxlint-disable-next-line no-await-in-loop
-            await processItem(identity, (observed) => {
-                revision = observed
+            await processItem(identity, (work) => {
+                observed = work
             })
         } catch (error) {
             // A stop or another state transition can win before authorization.
-            if (isConflict(error)) continue
+            // oxlint-disable-next-line no-await-in-loop -- Keep decisions ordered with the queue.
+            const noLongerQueued = await isNoLongerQueued(
+                marketplace,
+                error,
+                identity,
+                observed,
+                run,
+            )
+            if (noLongerQueued) continue
             failures.push(error)
             try {
                 // oxlint-disable-next-line no-await-in-loop
-                await marketplace({ operation: 'defer', ...identity, revision })
+                await marketplace({
+                    operation: 'defer',
+                    ...identity,
+                    revision: observed.revision,
+                })
             } catch (deferError) {
-                if (!isConflict(deferError)) failures.push(deferError)
+                // oxlint-disable-next-line no-await-in-loop -- Recheck only this item's state.
+                const deferNoLongerQueued = await isNoLongerQueued(
+                    marketplace,
+                    deferError,
+                    identity,
+                    observed,
+                    run,
+                )
+                if (!deferNoLongerQueued) failures.push(deferError)
             }
         }
     }
@@ -117,18 +176,18 @@ export async function publishCatalogQueue(options: PublisherOptions) {
             `${failures.length} catalog queue items failed`,
         )
 
-    async function getWork(identity: Identity, observe: ObserveRevision) {
+    async function getWork(identity: Identity, observe: ObserveWork) {
         const work = await marketplace({ operation: 'get', ...identity })
         if (
             work.approval.id !== identity.submissionId ||
             work.approval.revision !== identity.approvalRevision
         )
             throw new Error('Marketplace returned a different approval')
-        observe(work.revision)
+        observe({ revision: work.revision, run: work.run })
         return work
     }
 
-    async function processItem(identity: Identity, observe: ObserveRevision) {
+    async function processItem(identity: Identity, observe: ObserveWork) {
         const work = await getWork(identity, observe)
         const head = await distribution.head()
         const trusted = await loadDistributionCatalog(
@@ -208,7 +267,7 @@ export async function publishCatalogQueue(options: PublisherOptions) {
         work: Work,
         trusted: TrustedCatalog,
         head: string,
-        observe: ObserveRevision,
+        observe: ObserveWork,
         recovery?: {
             previousRun: PriorRun
             releaseState: 'draft' | 'published'
@@ -234,7 +293,7 @@ export async function publishCatalogQueue(options: PublisherOptions) {
                 throw new Error(
                     'Publication authorization no longer matches the candidate',
                 )
-            observe(revision)
+            observe({ revision, run })
         }
         if (recovery?.releaseState === 'published') {
             await distribution.verifyRelease(release)
@@ -259,7 +318,7 @@ export async function publishCatalogQueue(options: PublisherOptions) {
         release: Catalog['releases'][number],
         verified: TrustedCatalog,
         head: string,
-        observe: ObserveRevision,
+        observe: ObserveWork,
         previousRun?: PriorRun,
     ) {
         const outcome = await marketplace({
