@@ -36,6 +36,8 @@ import {
     getAppAutoUpdateStatusService,
     setAppAutoUpdatesPausedService,
 } from '@/server/Marketplace/Submissions/auto-update-settings.service.ts'
+import * as githubCredentials from '@/server/Marketplace/Submissions/github-credentials.service.ts'
+import { pollRegisteredMarketplaceRelease } from '@/server/Marketplace/Submissions/release-automation.worker.ts'
 import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
 import {
     changeOfficialAppService,
@@ -170,6 +172,26 @@ export async function exerciseSubmissionLifecycle() {
                     published_at: '2026-10-25T02:00:00Z',
                 })
             }
+            if (url.pathname === source + '/releases') {
+                return Response.json([
+                    {
+                        id: 92534,
+                        tag_name: 'v8999.0.0',
+                        draft: false,
+                        prerelease: false,
+                        published_at: '2026-10-25T02:00:00Z',
+                    },
+                    {
+                        id: 92535,
+                        tag_name: 'v9000.0.0',
+                        draft: false,
+                        prerelease: false,
+                        published_at: '2026-10-25T02:00:00Z',
+                    },
+                ])
+            }
+            if (url.pathname === source + '/releases/92534')
+                return new Response(null, { status: 404 })
             if (url.pathname === source + '/git/ref/tags/v9000.0.0') {
                 return Response.json({
                     ref: 'refs/tags/v9000.0.0',
@@ -837,21 +859,35 @@ export async function exerciseSubmissionLifecycle() {
                 staff,
             ),
         ).toEqual({ paused: false })
-        const queued = await Promise.all([
-            submitAutomaticCandidateService(
-                published,
-                registeredClaim,
-                '9000.0.0',
-                upcoming,
-            ),
-            submitAutomaticCandidateService(
-                published,
-                registeredClaim,
-                '9000.0.0',
-                upcoming,
-            ),
-        ])
-        const ids = queued.flatMap((item) => (item ? [item.id] : []))
+        const installation = vi
+            .spyOn(githubCredentials, 'candidateInstallationGitHubToken')
+            .mockResolvedValue(token)
+        const { signal } = new AbortController()
+        try {
+            await Promise.all([
+                pollRegisteredMarketplaceRelease(signal),
+                pollRegisteredMarketplaceRelease(signal),
+            ])
+        } finally {
+            installation.mockRestore()
+        }
+        const queued = await db
+            .select({
+                id: marketplaceSubmissions.id,
+                version: marketplaceSubmissions.version,
+            })
+            .from(marketplaceSubmissions)
+            .where(
+                and(
+                    eq(marketplaceSubmissions.appId, published.appId),
+                    inArray(marketplaceSubmissions.version, [
+                        '8999.0.0',
+                        '9000.0.0',
+                    ]),
+                ),
+            )
+        expect(queued.map(({ version }) => version)).toEqual(['9000.0.0'])
+        const ids = queued.map(({ id }) => id)
         submissionsCreated.push(...ids)
         expect(ids).toHaveLength(1)
         const [automaticId] = ids

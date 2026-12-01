@@ -61,12 +61,16 @@ export async function pollRegisteredMarketplaceRelease(signal: AbortSignal) {
         )
     const versions = new Set(known.map(({ version }) => version))
     const releaseIds = new Set(known.map(({ source }) => source?.id))
-    const unseen = releases
-        .filter(
-            ({ id, version }) => !releaseIds.has(id) && !versions.has(version),
-        )
-        .slice(0, 3)
-    for (const release of unseen) {
+    const unseen = releases.filter(
+        ({ id, version }) => !releaseIds.has(id) && !versions.has(version),
+    )
+    if (!unseen.length) return
+    const { pinsPerPoll, releasePollMs } = updates
+    // Rotate within the bounded release window so stale tags cannot monopolize its pin budget.
+    const groups = Math.ceil(unseen.length / pinsPerPoll)
+    const offset =
+        (Math.floor(Date.now() / releasePollMs) % groups) * pinsPerPoll
+    for (const release of unseen.slice(offset, offset + pinsPerPoll)) {
         if (signal.aborted) return
         // oxlint-disable-next-line no-await-in-loop -- Skip stale releases without unbounded GitHub calls.
         const pinned = await pinPublishedRelease(

@@ -24,6 +24,8 @@ const object = z.object({ type: z.enum(['commit', 'tag']), sha: commit })
 const tagRef = z.object({ ref: z.string(), object })
 const tagObject = z.object({ sha: commit, object })
 const releasePageSize = 20
+const releasePageLimit = 3
+const releasePage = z.array(z.unknown()).max(releasePageSize)
 const tagDepth = 4
 
 function parsePublishedRelease(value: unknown) {
@@ -44,23 +46,23 @@ export async function listPublishedReleaseUpdates(
     version: string,
     token: string,
 ) {
-    const response = z
-        .array(z.unknown())
-        .max(releasePageSize)
-        .parse(
+    const releases: NonNullable<ReturnType<typeof parsePublishedRelease>>[] = []
+    for (let page = 1; page <= releasePageLimit; page++) {
+        const entries = releasePage.parse(
+            // oxlint-disable-next-line no-await-in-loop -- A short page ends the bounded scan.
             await githubJson(
-                `/repos/${repository}/releases?per_page=${releasePageSize}`,
+                `/repos/${repository}/releases?per_page=${releasePageSize}&page=${page}`,
                 { token },
             ),
         )
-    return response
-        .flatMap((entry) => {
+        for (const entry of entries) {
             const release = parsePublishedRelease(entry)
-            return release && Bun.semver.order(release.version, version) > 0
-                ? [release]
-                : []
-        })
-        .toSorted((a, b) => Bun.semver.order(a.version, b.version))
+            if (release && Bun.semver.order(release.version, version) > 0)
+                releases.push(release)
+        }
+        if (entries.length < releasePageSize) break
+    }
+    return releases.toSorted((a, b) => Bun.semver.order(a.version, b.version))
 }
 
 export async function pinPublishedRelease(

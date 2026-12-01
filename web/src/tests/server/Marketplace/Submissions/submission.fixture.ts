@@ -89,6 +89,8 @@ export async function fixtureCandidate(
     row: Submission,
     claim: typeof marketplaceRepositoryClaims.$inferSelect,
     runId = buildId,
+    configSchema = (_target: (typeof pipeline.targets)[number]) =>
+        row.request.configSchema,
 ) {
     const request = row.request
     const run: CandidateRun = {
@@ -135,7 +137,7 @@ export async function fixtureCandidate(
                     target,
                     source,
                     display: request.display,
-                    configSchema: request.configSchema,
+                    configSchema: configSchema(target),
                 },
                 manifestSha256: 'a'.repeat(64),
                 archive: { sha256: 'f'.repeat(64), sizeBytes: 444 },

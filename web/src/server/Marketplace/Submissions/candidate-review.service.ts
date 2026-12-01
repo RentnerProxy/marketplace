@@ -132,6 +132,9 @@ export async function verifySubmissionReceipt(
             },
             request.publisherName,
         )
+        const configSchema = submission.automaticRelease
+            ? sealed.release.packages[0]?.manifest.configSchema
+            : request.configSchema
         if (
             !isDeepStrictEqual(receipt.candidate, sealed) ||
             sealed.release.appId !== request.appId ||
@@ -140,12 +143,12 @@ export async function verifySubmissionReceipt(
                 sealed.release.packages.map(({ manifest }) => manifest.target),
                 request.targets,
             ) ||
-            (!submission.automaticRelease &&
-                sealed.release.packages.some(
-                    ({ manifest }) =>
-                        !isDeepStrictEqual(manifest.display, request.display) ||
-                        manifest.configSchema !== request.configSchema,
-                ))
+            sealed.release.packages.some(
+                ({ manifest }) =>
+                    manifest.configSchema !== configSchema ||
+                    (!submission.automaticRelease &&
+                        !isDeepStrictEqual(manifest.display, request.display)),
+            )
         )
             throw new InvalidCandidateError('invalidEvidence')
         return { candidate: sealed, report: receipt.report, bundle, evidence }

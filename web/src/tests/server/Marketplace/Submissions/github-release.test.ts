@@ -37,7 +37,7 @@ function mockGitHub(respond: (path: string) => Response) {
 
 test('discovers stable published releases newer than the running catalog version', async () => {
     mockGitHub((path) => {
-        expect(path).toBe('/releases?per_page=20')
+        expect(path).toBe('/releases?per_page=20&page=1')
         return Response.json([
             released(1, 'v1.2.0'),
             { ...released(2, 'v2.0.0'), draft: true },
@@ -55,6 +55,44 @@ test('discovers stable published releases newer than the running catalog version
         { id: '8', tag: '1.1.0', version: '1.1.0' },
         { id: '1', tag: 'v1.2.0', version: '1.2.0' },
     ])
+})
+
+test('finds a stable update beyond a full page of prereleases', async () => {
+    const calls: string[] = []
+    const mock = mockGitHub((path) => {
+        calls.push(path)
+        if (path.endsWith('&page=1'))
+            return Response.json(
+                Array.from({ length: 20 }, (_, i) => ({
+                    ...released(i + 1, 'v1.2.0'),
+                    prerelease: true,
+                })),
+            )
+        return Response.json([released(21, 'v1.1.0')])
+    })
+    expect(
+        await listPublishedReleaseUpdates(repository, '1.0.0', token),
+    ).toEqual([{ id: '21', tag: 'v1.1.0', version: '1.1.0' }])
+    expect(calls).toEqual([
+        '/releases?per_page=20&page=1',
+        '/releases?per_page=20&page=2',
+    ])
+    expect(mock).toHaveBeenCalledTimes(2)
+})
+
+test('caps the number of full release pages per scan', async () => {
+    const mock = mockGitHub(() =>
+        Response.json(
+            Array.from({ length: 20 }, (_, i) => ({
+                ...released(i + 1, 'v1.2.0'),
+                prerelease: true,
+            })),
+        ),
+    )
+    expect(
+        await listPublishedReleaseUpdates(repository, '1.0.0', token),
+    ).toEqual([])
+    expect(mock).toHaveBeenCalledTimes(3)
 })
 
 test('pins the exact published release to the commit of an annotated tag', async () => {
