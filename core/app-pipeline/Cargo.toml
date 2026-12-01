@@ -8,7 +8,7 @@ default-run = "marketplace-app-pipeline"
 
 [features]
 default = ["pipeline"]
-pipeline = ["rentnerproxy-app-pipeline/pipeline"]
+pipeline = ["rentnerproxy-app-pipeline/pipeline", "dep:serde", "dep:tar", "dep:toml"]
 smoke-probe = []
 
 [[bin]]
@@ -25,7 +25,10 @@ required-features = ["smoke-probe"]
 # Without the pipeline feature the SDK builds only its smoke module for the static probe binary.
 rentnerproxy-app-pipeline = { version = "1.8.0", default-features = false }
 rentnerproxy-artifacts = "1.8.0"
+serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = "1.0"
+tar = { version = "0.4", default-features = false, optional = true }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
