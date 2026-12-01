@@ -967,8 +967,11 @@ version = "0.1.0"
 dependencies = [
  "rentnerproxy-app-pipeline",
  "rentnerproxy-artifacts",
+ "serde",
  "serde_json",
+ "tar",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

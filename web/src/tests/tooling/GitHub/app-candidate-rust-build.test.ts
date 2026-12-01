@@ -1,5 +1,7 @@
-import { describe, expect, spyOn, test } from 'bun:test'
-import { readFile } from 'node:fs/promises'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 import {
     builderStage,
@@ -9,10 +11,12 @@ import {
 import {
     crateFetchCommand,
     crateFetchLimits,
+    fetchCrates,
 } from '../../../../../.github/scripts/ci/app-candidates/sandbox-crates.ts'
 import {
     applianceImage,
     attach,
+    type SandboxOptions,
     sandboxConfig,
 } from '../../../../../.github/scripts/ci/app-candidates/sandbox-docker.ts'
 import {
@@ -166,7 +170,7 @@ describe('candidate builds', () => {
     })
 
     test.each(Object.entries(rustHosts))(
-        'fetches only the locked crates for %s without Cargo configuration from the tree',
+        'fetches the locked crates for %s from the prepared Cargo inputs',
         (target, host) => {
             const command = crateFetchCommand(
                 target as keyof typeof rustHosts,
@@ -183,21 +187,91 @@ describe('candidate builds', () => {
             const fetch = lines.indexOf(
                 `cargo fetch --locked --target ${host} >&2`,
             )
-            expect(lines).toContain(
-                '/usr/bin/tar -xf /candidate-source.tar --no-same-owner --no-same-permissions --exclude=.cargo',
-            )
+            expect(lines).toContain('cd /candidate-cargo-input')
+            expect(
+                lines.some((line) => line.includes('/candidate-source.tar')),
+            ).toBe(false)
             const workspace = lines.indexOf(
-                'test "$(cargo locate-project --workspace --message-format plain)" = /work/source/core/Cargo.toml || exit 65',
+                'test "$(cargo locate-project --workspace --message-format plain)" = /candidate-cargo-input/core/Cargo.toml || exit 65',
             )
             expect(lines).toContain('test -d core && test ! -L core')
             expect(lock).toBeGreaterThan(0)
             expect(workspace).toBeGreaterThan(lock)
             expect(fetch).toBeGreaterThan(workspace)
             expect(lines.at(-1)).toBe(
-                'exec /usr/bin/tar --exclude=cargo-home/registry/src --exclude=cargo-home/git/checkouts -cf - cargo-home',
+                'exec /usr/bin/tar --exclude=cargo-home/registry/src -cf - cargo-home',
             )
         },
     )
+
+    test('validates the archive before mounting only the staged cargo inputs', async () => {
+        const work = await mkdtemp(join(tmpdir(), 'cargo-fetch-fixture-'))
+        try {
+            const sourceArchive = join(work, 'source.tar')
+            const lock =
+                'version = 4\n\n[[package]]\nname = "fixture"\nversion = "1.0.0"\n'
+            const admittedLockSha256 = createHash('sha256')
+                .update(lock)
+                .digest('hex')
+            const fixtureArchive = new Bun.Archive({
+                'core/Cargo.toml':
+                    '[package]\nname = "fixture"\nversion = "1.0.0"\n',
+                'core/Cargo.lock': lock,
+                'core/src/lib.rs': '// fixture source',
+                'core/.cargo/config.toml': '# fixture configuration',
+                'core/assets/report.txt': 'fixture data',
+            })
+            await writeFile(sourceArchive, await fixtureArchive.bytes())
+
+            const staged = join(work, 'cargo-input')
+            const runSandbox = mock(
+                async (sandbox: SandboxOptions, path: string) => {
+                    expect(sandbox.network).toBe('bridge')
+                    expect(
+                        sandbox.mounts.filter((entry) =>
+                            entry.startsWith('type=bind,'),
+                        ),
+                    ).toEqual([
+                        `type=bind,src=${staged},dst=/candidate-cargo-input,readonly`,
+                    ])
+                    expect(
+                        await readFile(join(staged, 'core/Cargo.lock'), 'utf8'),
+                    ).toBe(lock)
+                    expect(
+                        await readFile(join(staged, 'core/src/lib.rs'), 'utf8'),
+                    ).toBe('')
+                    await expect(
+                        readFile(join(staged, 'core/.cargo/config.toml')),
+                    ).rejects.toThrow()
+                    await expect(
+                        readFile(join(staged, 'core/assets/report.txt')),
+                    ).rejects.toThrow()
+                    await writeFile(path, 'fixture cargo cache')
+                },
+            )
+            const request = {
+                sourceArchive,
+                work,
+                target: 'linux-amd64' as const,
+                image: 'sha256:' + 'e'.repeat(64),
+            }
+            await expect(
+                fetchCrates(
+                    { ...request, lockSha256: '0'.repeat(64) },
+                    runSandbox,
+                ),
+            ).rejects.toThrow('differs from the admitted lock')
+            expect(runSandbox).not.toHaveBeenCalled()
+            const path = await fetchCrates(
+                { ...request, lockSha256: admittedLockSha256 },
+                runSandbox,
+            )
+            expect(runSandbox).toHaveBeenCalledTimes(1)
+            expect(path).toBe(join(work, 'cargo-home.tar'))
+        } finally {
+            await rm(work, { recursive: true, force: true })
+        }
+    })
 
     test('stays inside the sandbox bounds of the app pipeline', () => {
         for (const limits of Object.values(buildLimits)) {

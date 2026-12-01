@@ -1,8 +1,14 @@
 import { chmod } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AppManifest } from '@rentnerproxy/app-contracts'
+import { runAppPipeline } from '../../native-tools.ts'
 import { rustHosts, rustToolchainBin } from './candidate-builder.ts'
-import { attach, bindReadOnly, withSandbox } from './sandbox-docker.ts'
+import {
+    attach,
+    bindReadOnly,
+    type SandboxOptions,
+    withSandbox,
+} from './sandbox-docker.ts'
 import { cargoLockPath } from './source.ts'
 
 export const crateFetchLimits = {
@@ -23,8 +29,7 @@ export function admittedCargoLock(sha256: string) {
 }
 
 /**
- * Cargo resolves only the admitted lock's sources and runs no build scripts while fetching.
- * Cargo configuration from the tree is left out, and rustup is not on the path.
+ * The networked container sees only the prepared Cargo inputs.
  */
 export function crateFetchCommand(
     target: AppManifest['target'],
@@ -36,30 +41,46 @@ export function crateFetchCommand(
         '/bin/sh',
         '-ceu',
         [
-            'mkdir /work/source /work/cargo-home',
-            'cd /work/source',
-            '/usr/bin/tar -xf /candidate-source.tar --no-same-owner --no-same-permissions --exclude=.cargo',
+            'mkdir /work/cargo-home',
+            'cd /candidate-cargo-input',
             ...admittedCargoLock(lockSha256),
             'cd core',
-            // A workspace root above core/ would make Cargo resolve a lock that was not admitted.
-            'test "$(cargo locate-project --workspace --message-format plain)" = /work/source/core/Cargo.toml || exit 65',
+            'test "$(cargo locate-project --workspace --message-format plain)" = /candidate-cargo-input/core/Cargo.toml || exit 65',
             `cargo fetch --locked --target ${rustHosts[target]} >&2`,
             'cd /work',
-            // Offline builds extract crates and check out Git sources themselves.
-            'exec /usr/bin/tar --exclude=cargo-home/registry/src --exclude=cargo-home/git/checkouts -cf - cargo-home',
+            'exec /usr/bin/tar --exclude=cargo-home/registry/src -cf - cargo-home',
         ].join('\n'),
     ]
 }
 
-export async function fetchCrates(options: {
-    sourceArchive: string
-    work: string
-    target: AppManifest['target']
-    image: string
-    lockSha256: string
-}) {
+async function runCrateFetch(sandbox: SandboxOptions, path: string) {
+    await withSandbox(sandbox, (name) =>
+        attach(['start', '--attach', name], {
+            operation: 'Locked candidate crate fetch',
+            timeout: crateFetchLimits.timeout,
+            archive: { path, maxBytes: crateFetchLimits.archiveBytes },
+        }),
+    )
+}
+
+export async function fetchCrates(
+    options: {
+        sourceArchive: string
+        work: string
+        target: AppManifest['target']
+        image: string
+        lockSha256: string
+    },
+    runSandbox = runCrateFetch,
+) {
+    const staged = join(options.work, 'cargo-input')
+    await runAppPipeline<null>('stage-cargo-fetch', {
+        archivePath: options.sourceArchive,
+        outputDirectory: staged,
+        lockSha256: options.lockSha256,
+    })
     const path = join(options.work, 'cargo-home.tar')
-    await withSandbox(
+    await runSandbox(
         {
             target: options.target,
             image: options.image,
@@ -67,7 +88,7 @@ export async function fetchCrates(options: {
             memoryMiB: crateFetchLimits.memoryMiB,
             processLimit: crateFetchLimits.processLimit,
             mounts: [
-                ...bindReadOnly(options.sourceArchive, '/candidate-source.tar'),
+                ...bindReadOnly(staged, '/candidate-cargo-input'),
                 '--tmpfs',
                 '/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777',
                 '--tmpfs',
@@ -75,12 +96,7 @@ export async function fetchCrates(options: {
             ],
             command: crateFetchCommand(options.target, options.lockSha256),
         },
-        (name) =>
-            attach(['start', '--attach', name], {
-                operation: 'Locked candidate crate fetch',
-                timeout: crateFetchLimits.timeout,
-                archive: { path, maxBytes: crateFetchLimits.archiveBytes },
-            }),
+        path,
     )
     await chmod(path, 0o444)
     return path

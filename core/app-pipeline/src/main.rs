@@ -1,3 +1,5 @@
+mod cargo_fetch;
+
 use rentnerproxy_app_pipeline::{
     dependency, evidence, package, publication, sandbox, sbom, smoke, source,
 };
@@ -8,7 +10,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn execute(operation: &str, input: Value) -> io::Result<Value> {
-    if let Some(command) = operation.strip_prefix("evidence-") {
+    if operation == "stage-cargo-fetch" {
+        cargo_fetch::stage(serde_json::from_value(input)?)?;
+        Ok(Value::Null)
+    } else if let Some(command) = operation.strip_prefix("evidence-") {
         evidence::execute(command, input)
     } else if let Some(command) = operation.strip_prefix("source-") {
         source::execute(command, input)
