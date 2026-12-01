@@ -1,4 +1,4 @@
-import { and, desc, eq, lte } from 'drizzle-orm'
+import { and, desc, eq, lte, sql, type SQLWrapper } from 'drizzle-orm'
 import { db } from '@/db'
 import {
     marketplaceRepositoryClaims,
@@ -30,6 +30,8 @@ type SubmissionPatch = Partial<
         | 'buildRunId'
         | 'validation'
         | 'approval'
+        | 'automaticApproval'
+        | 'request'
         | 'publicationRun'
         | 'publication'
     >
@@ -39,6 +41,12 @@ export class SubmissionConflictError extends Error {
     constructor() {
         super('submissionConflict')
     }
+}
+
+export function storedSubmissionJson(column: SQLWrapper) {
+    // Older Bun SQL writes stored these records as JSONB strings.
+    return sql`(case when jsonb_typeof(${column}) = 'string'
+        then (${column} #>> '{}')::jsonb else ${column} end)`
 }
 
 export function submissionEvent(
@@ -96,6 +104,12 @@ export function submissionAudit(row: Submission, event: SubmissionEvent) {
             candidateId: row.validation?.candidate.id,
             buildRunId: row.buildRunId,
             approvalRevision: row.approval?.revision,
+            ...(row.automaticRelease && {
+                automaticReleaseId: row.automaticRelease.id,
+            }),
+            ...(row.automaticApproval && {
+                automaticApproval: row.automaticApproval,
+            }),
             publicationRun: event.publicationRun,
             previousPublicationRun: event.previousPublicationRun,
             catalogRevision: row.publication?.catalogRevision,
@@ -154,6 +168,8 @@ export async function changeSubmission(
         .set({
             ...patch,
             publicationRetryAt: null,
+            publicationDispatchAt:
+                event.status === 'approved' ? new Date() : null,
             status: event.status,
             revision: event.revision,
             history: [...row.history, event],

@@ -11,6 +11,7 @@ import { parseApproval, parseCatalog } from '@rentnerproxy/app-contracts'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { assetNames } from '@/lib/Marketplace/candidateEvidence.ts'
 import {
+    automaticCatalogApprovalActorId,
     catalogPublicationRefusalStatus,
     type catalogPublicationRequest,
     type catalogPublicationWork,
@@ -565,6 +566,7 @@ async function publicationFixture(
     const publicReleases = new Set<string>()
     const drafts = new Set<string>()
     const deferrals: number[] = []
+    const awaitingStaff = new Set<string>()
     const publisherReads = new Map<string, Set<string>>()
     const faults = {
         marketplace: false,
@@ -650,6 +652,7 @@ async function publicationFixture(
         if (input.operation === 'queue')
             return {
                 items: approvals
+                    .filter(({ approval }) => !awaitingStaff.has(approval.id))
                     .filter(
                         (work) =>
                             work.status === 'approved' ||
@@ -704,6 +707,15 @@ async function publicationFixture(
                 events.push('cleanup:' + release.version)
                 return { status: work.status }
             case 'authorize':
+                if (
+                    approval.actorId === automaticCatalogApprovalActorId &&
+                    !input.automaticRightsVerified
+                ) {
+                    awaitingStaff.add(approval.id)
+                    throw new PublicationResponseError(
+                        catalogPublicationRefusalStatus,
+                    )
+                }
                 events.push('authorized:' + release.version)
                 if (input.previousRun && work.run?.runId !== currentRun.runId)
                     expect(work.run?.runId).toBe(input.previousRun.runId)
@@ -805,6 +817,32 @@ async function publicationFixture(
         },
     }
 }
+
+test('requires a current signed release before publishing an automatic update', async () => {
+    const fixture = await publicationFixture(['1.0.0', '2.0.0'])
+    const [first, next] = fixture.approvals
+    const original = first.approval
+    first.approval = { ...original, actorId: automaticCatalogApprovalActorId }
+    // The automatic candidate must not bootstrap an app in an empty distribution.
+    next.status = 'withdrawn'
+    await publishCatalogQueue(fixture.options)
+    expect(fixture.catalog().releases).toEqual([])
+    expect(fixture.events).toEqual([])
+    expect(fixture.deferrals).toEqual([])
+
+    // Simulate staff independently approving the first version.
+    first.approval = { ...original, id: crypto.randomUUID() }
+    next.status = 'approved'
+    next.approval = {
+        ...next.approval,
+        actorId: automaticCatalogApprovalActorId,
+    }
+    await publishCatalogQueue(fixture.options)
+    expect(fixture.catalog().releases.map(({ version }) => version)).toEqual([
+        '1.0.0',
+        '2.0.0',
+    ])
+})
 
 test('confirms that refused queue work was removed before skipping it', async () => {
     const fixture = await publicationFixture(['1.0.0'])

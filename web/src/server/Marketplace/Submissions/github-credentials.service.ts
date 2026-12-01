@@ -51,6 +51,10 @@ export function candidateBuildsConfigured() {
     return candidateCredentials() !== undefined
 }
 
+export function candidateInstallationGitHubConfigured() {
+    return candidateCredentials()?.app !== undefined
+}
+
 export function publicRepositoryGitHubToken() {
     return candidateGitHubToken()
 }
@@ -102,9 +106,17 @@ async function issueInstallationToken(
 
 export async function candidateGitHubToken() {
     const credentials = candidateCredentials()
-    if (!credentials?.app) return credentials?.token
+    return credentials?.app
+        ? installationGitHubToken(credentials.app)
+        : credentials?.token
+}
 
-    const { app } = credentials
+export async function candidateInstallationGitHubToken() {
+    const app = candidateCredentials()?.app
+    return app ? installationGitHubToken(app) : undefined
+}
+
+async function installationGitHubToken(app: AppConfig) {
     const identity = JSON.stringify([
         app.clientId,
         app.installationId,

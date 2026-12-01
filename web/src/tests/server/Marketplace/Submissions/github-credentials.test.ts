@@ -8,6 +8,8 @@ import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import {
     candidateBuildsConfigured,
     candidateGitHubToken,
+    candidateInstallationGitHubConfigured,
+    candidateInstallationGitHubToken,
     publicRepositoryGitHubToken,
 } from '@/server/Marketplace/Submissions/github-credentials.service.ts'
 import { GitHubRequestError } from '@/server/Marketplace/Submissions/github.service.ts'
@@ -109,7 +111,10 @@ test('shares one scoped exchange and renews the token before expiry', async () =
     expect(candidateBuildsConfigured()).toBe(true)
     expect(fetcher).not.toHaveBeenCalled()
     expect(
-        await Promise.all([candidateGitHubToken(), candidateGitHubToken()]),
+        await Promise.all([
+            candidateGitHubToken(),
+            candidateInstallationGitHubToken(),
+        ]),
     ).toEqual(['fixture-installation-1', 'fixture-installation-1'])
     clock.mockReturnValue(now + 3_539_000)
     expect(await candidateGitHubToken()).toBe('fixture-installation-1')
@@ -117,6 +122,14 @@ test('shares one scoped exchange and renews the token before expiry', async () =
     clock.mockReturnValue(now + 3_540_000)
     expect(await candidateGitHubToken()).toBe('fixture-installation-2')
     expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+test('requires installation credentials for release and publication automation', async () => {
+    process.env[legacy] = 'fixture-legacy-token'
+    expect(candidateBuildsConfigured()).toBe(true)
+    expect(candidateInstallationGitHubConfigured()).toBe(false)
+    await expect(candidateGitHubToken()).resolves.toBe('fixture-legacy-token')
+    await expect(candidateInstallationGitHubToken()).resolves.toBeUndefined()
 })
 
 test('uses the cached installation token for all public repository checks', async () => {

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { z } from 'zod'
 import type { Catalog } from '@rentnerproxy/app-contracts'
 import {
+    automaticCatalogApprovalActorId,
     catalogPublicationQueueLimit,
     catalogPublicationRefusalStatus,
     type catalogPublicationQueue,
@@ -330,18 +331,19 @@ export async function publishCatalogQueue(options: PublisherOptions) {
         const { approval, bundle, evidence } = work
         const { release } = approval.candidate
         const handoff = { approval, bundle, evidence }
-        const next = await runAppPipeline<Catalog>('publication-publish', {
-            catalog: trusted.catalog,
-            release,
-        })
-        // Check signability before committing to an immutable release.
-        const files = await core.update(trusted, next)
+        const automatic = approval.actorId === automaticCatalogApprovalActorId
+        const automaticRightsVerified =
+            automatic &&
+            (await eligibleAutomaticUpdate(trusted.catalog, release))
 
         async function authorize() {
             const { revision, ...current } = await marketplace({
                 operation: 'authorize',
                 ...identity,
                 previousRun: recovery?.previousRun,
+                ...(automaticRightsVerified && {
+                    automaticRightsVerified: true as const,
+                }),
             })
             if (!isDeepStrictEqual(current, handoff))
                 throw new Error(
@@ -349,6 +351,20 @@ export async function publishCatalogQueue(options: PublisherOptions) {
                 )
             observe({ revision, run })
         }
+        if (automatic && !automaticRightsVerified) {
+            // Return the item to staff before signing or writing distribution data.
+            await authorize()
+            throw new Error(
+                'Automatic publication requires a verified eligible baseline',
+            )
+        }
+        const next = await runAppPipeline<Catalog>('publication-publish', {
+            catalog: trusted.catalog,
+            release,
+        })
+        // Check signability before committing to an immutable release.
+        const files = await core.update(trusted, next)
+
         if (recovery?.releaseState === 'published') {
             await distribution.verifyRelease(release)
         } else {
@@ -437,4 +453,27 @@ export async function publishCatalogQueue(options: PublisherOptions) {
             revocation,
         })
     }
+}
+
+async function eligibleAutomaticUpdate(
+    catalog: Catalog,
+    release: Catalog['releases'][number],
+) {
+    const [previous, alternate] = catalog.releases
+        .filter((entry) => entry.appId === release.appId)
+        .toSorted((a, b) => Bun.semver.order(b.version, a.version))
+    if (
+        !previous ||
+        Bun.semver.order(release.version, previous.version) <= 0 ||
+        (alternate &&
+            Bun.semver.order(previous.version, alternate.version) === 0)
+    )
+        return false
+    // The verified distribution can be ahead of the website's restored state.
+    return (
+        (await runAppPipeline<unknown>('auto-update-rights', {
+            previous,
+            next: release,
+        })) === true
+    )
 }

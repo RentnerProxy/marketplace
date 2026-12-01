@@ -3,6 +3,10 @@ import { getRequest } from '@tanstack/react-start/server'
 import { RATE_LIMITS } from '@/config/security.config.ts'
 import { requireMarketplaceAccountAccessService } from '@/server/Marketplace/account-access.service.ts'
 import {
+    getAppAutoUpdateStatusService,
+    setAppAutoUpdatesPausedService,
+} from '@/server/Marketplace/Submissions/auto-update-settings.service.ts'
+import {
     decideCandidateService,
     stopSubmissionService,
 } from '@/server/Marketplace/Submissions/decision.service.ts'
@@ -22,11 +26,13 @@ import {
 import { enforceRateLimit } from '@/server/RateLimit/rateLimit.service.ts'
 import { assertSameOriginRequest } from '@/server/Request/sameOrigin.service.ts'
 import {
+    appAutoUpdateInput,
     claimInput,
     decisionInput,
     detailInput,
     listInput,
     officialAppInput,
+    setAppAutoUpdatesInput,
     stopInput,
     submitInput,
 } from './validation.ts'
@@ -122,6 +128,20 @@ export const revokeSubmissionHandler = createServerFn({ method: 'POST' })
     .handler(async ({ data }) => {
         const actor = await mutationAccess('review', 'revoke')
         return stopSubmissionService(data, actor, 'revoked')
+    })
+
+export const getAppAutoUpdateStatusHandler = createServerFn({ method: 'GET' })
+    .validator((value: unknown) => appAutoUpdateInput.parse(value))
+    .handler(async ({ data }) => {
+        await requireMarketplaceAccountAccessService('review')
+        return getAppAutoUpdateStatusService(data.appId)
+    })
+
+export const setAppAutoUpdatesPausedHandler = createServerFn({ method: 'POST' })
+    .validator((value: unknown) => setAppAutoUpdatesInput.parse(value))
+    .handler(async ({ data }) => {
+        const actor = await mutationAccess('review', 'auto-updates')
+        return setAppAutoUpdatesPausedService(data, actor)
     })
 
 export const getOfficialAppsHandler = createServerFn({ method: 'GET' }).handler(

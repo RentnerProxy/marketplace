@@ -142,6 +142,28 @@ test('lets a reviewer identify and decide on the exact candidate in the dialog',
     expect(html).toContain('Reviewed the exact commit')
 })
 
+test('shows an app-scoped resume control only to reviewers', () => {
+    const review = queueFixture('review', 'published')
+    review.client.setQueryData(
+        ['marketplace-auto-updates', review.userId, row.appId],
+        {
+            paused: true,
+        },
+    )
+    const reviewerView = renderDetails(review)
+    expect(reviewerView).toContain('submissions.autoUpdates.paused')
+    expect(reviewerView).toContain('submissions.autoUpdates.resume')
+
+    const developer = queueFixture('developer', 'published')
+    developer.client.setQueryData(
+        ['marketplace-auto-updates', developer.userId, row.appId],
+        {
+            paused: true,
+        },
+    )
+    expect(renderDetails(developer)).not.toContain('submissions.autoUpdates')
+})
+
 test('shows the ownership challenge, version fields and withdrawal for a developer', () => {
     const fixture = queueFixture('developer', 'awaitingReview')
     const { client, userId } = fixture

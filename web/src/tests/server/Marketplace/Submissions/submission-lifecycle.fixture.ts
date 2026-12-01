@@ -6,6 +6,7 @@ import { RATE_LIMITS } from '@/config/security.config.ts'
 import { db } from '@/db'
 import {
     auditLogs,
+    marketplaceAppAutoUpdates,
     marketplaceOfficialApps,
     marketplaceRepositoryClaims,
     marketplaceSubmissions,
@@ -17,6 +18,7 @@ import {
 } from '@/db/schema.ts'
 import type { SubmissionArtifact } from '@/lib/Marketplace/Types/submission.types.ts'
 import {
+    automaticCatalogApprovalActorId,
     catalogPublicationQueue,
     catalogPublisherWorkflow,
 } from '@/lib/Marketplace/catalogPublication.ts'
@@ -26,6 +28,16 @@ import {
     stopSubmissionService,
 } from '@/server/Marketplace/Submissions/decision.service.ts'
 import { InvalidCandidateError } from '@/server/Marketplace/Submissions/candidate-run.service.ts'
+import {
+    isAutomaticApprovalCurrent,
+    tryAutomaticApproval,
+} from '@/server/Marketplace/Submissions/auto-update-approval.service.ts'
+import {
+    getAppAutoUpdateStatusService,
+    setAppAutoUpdatesPausedService,
+} from '@/server/Marketplace/Submissions/auto-update-settings.service.ts'
+import * as githubCredentials from '@/server/Marketplace/Submissions/github-credentials.service.ts'
+import { pollRegisteredMarketplaceRelease } from '@/server/Marketplace/Submissions/release-automation.worker.ts'
 import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
 import {
     changeOfficialAppService,
@@ -46,6 +58,7 @@ import {
 import {
     createRepositoryClaimService,
     listRepositoryClaimsService,
+    submitAutomaticCandidateService,
     submitCandidateService,
 } from '@/server/Marketplace/Submissions/submit.service.ts'
 import {
@@ -148,6 +161,41 @@ export async function exerciseSubmissionLifecycle() {
             if (url.pathname.startsWith(source + '/git/commits/')) {
                 return Response.json({
                     sha: url.pathname.split('/').at(-1),
+                })
+            }
+            if (url.pathname === source + '/releases/92535') {
+                return Response.json({
+                    id: 92535,
+                    tag_name: 'v9000.0.0',
+                    draft: false,
+                    prerelease: false,
+                    published_at: '2026-10-25T02:00:00Z',
+                })
+            }
+            if (url.pathname === source + '/releases') {
+                return Response.json([
+                    {
+                        id: 92534,
+                        tag_name: 'v8999.0.0',
+                        draft: false,
+                        prerelease: false,
+                        published_at: '2026-10-25T02:00:00Z',
+                    },
+                    {
+                        id: 92535,
+                        tag_name: 'v9000.0.0',
+                        draft: false,
+                        prerelease: false,
+                        published_at: '2026-10-25T02:00:00Z',
+                    },
+                ])
+            }
+            if (url.pathname === source + '/releases/92534')
+                return new Response(null, { status: 404 })
+            if (url.pathname === source + '/git/ref/tags/v9000.0.0') {
+                return Response.json({
+                    ref: 'refs/tags/v9000.0.0',
+                    object: { type: 'commit', sha: 'a'.repeat(40) },
                 })
             }
         }
@@ -409,6 +457,7 @@ export async function exerciseSubmissionLifecycle() {
             decisions.filter(({ status }) => status === 'fulfilled'),
         ).toHaveLength(1)
         const approved = await readSubmission(first.id)
+        expect(approved.publicationDispatchAt).toBeInstanceOf(Date)
         const approval = approved.approval
         if (!approval) throw new Error('Expected an approval')
         expect(approval.actorId).toBe(staff)
@@ -774,6 +823,139 @@ export async function exerciseSubmissionLifecycle() {
             reconcilePublicationService(promoted, { receipt, signedCatalog }),
         ).resolves.toBe('published')
         const published = await readSubmission(first.id)
+        expect(published.publicationDispatchAt).toBeNull()
+        const upcoming = {
+            id: '92535',
+            tag: 'v9000.0.0',
+            commit: 'a'.repeat(40),
+        }
+        const registeredClaim = await readClaim(published.claimId)
+        expect(await getAppAutoUpdateStatusService(published.appId)).toEqual({
+            paused: false,
+        })
+        await expect(
+            setAppAutoUpdatesPausedService(
+                { appId: published.appId, paused: true },
+                owner,
+            ),
+        ).rejects.toBeInstanceOf(PermissionDeniedError)
+        expect(
+            await setAppAutoUpdatesPausedService(
+                { appId: published.appId, paused: true },
+                staff,
+            ),
+        ).toEqual({ paused: true })
+        expect(
+            await submitAutomaticCandidateService(
+                published,
+                registeredClaim,
+                '9000.0.0',
+                upcoming,
+            ),
+        ).toBeNull()
+        expect(
+            await setAppAutoUpdatesPausedService(
+                { appId: published.appId, paused: false },
+                staff,
+            ),
+        ).toEqual({ paused: false })
+        const installation = vi
+            .spyOn(githubCredentials, 'candidateInstallationGitHubToken')
+            .mockResolvedValue(token)
+        const { signal } = new AbortController()
+        try {
+            await Promise.all([
+                pollRegisteredMarketplaceRelease(signal),
+                pollRegisteredMarketplaceRelease(signal),
+            ])
+        } finally {
+            installation.mockRestore()
+        }
+        const queued = await db
+            .select({
+                id: marketplaceSubmissions.id,
+                version: marketplaceSubmissions.version,
+            })
+            .from(marketplaceSubmissions)
+            .where(
+                and(
+                    eq(marketplaceSubmissions.appId, published.appId),
+                    inArray(marketplaceSubmissions.version, [
+                        '8999.0.0',
+                        '9000.0.0',
+                    ]),
+                ),
+            )
+        expect(queued.map(({ version }) => version)).toEqual(['9000.0.0'])
+        const ids = queued.map(({ id }) => id)
+        submissionsCreated.push(...ids)
+        expect(ids).toHaveLength(1)
+        const [automaticId] = ids
+        expect(await readSubmission(automaticId)).toMatchObject({
+            status: 'submitted',
+            automaticRelease: upcoming,
+            automaticApproval: null,
+            approval: null,
+            request: { commit: upcoming.commit, version: '9000.0.0' },
+            history: [{ actorId: null }],
+        })
+        const autoCandidate = await fixtureCandidate(
+            await readSubmission(automaticId),
+            registeredClaim,
+            '96587',
+        )
+        await db
+            .update(marketplaceSubmissions)
+            .set({
+                status: 'awaitingReview',
+                nextCheckAt: null,
+                validation: {
+                    candidate: autoCandidate.receipt.candidate,
+                    report: autoCandidate.receipt.report,
+                    bundle: autoCandidate.bundle,
+                    evidence: autoCandidate.evidence,
+                },
+            })
+            .where(eq(marketplaceSubmissions.id, automaticId))
+        const awaiting = await readSubmission(automaticId)
+        expect(
+            await tryAutomaticApproval(awaiting, registeredClaim, token),
+        ).toBe(true)
+        const automatic = await readSubmission(automaticId)
+        expect(automatic).toMatchObject({
+            status: 'approved',
+            approval: { actorId: automaticCatalogApprovalActorId },
+            automaticApproval: {
+                baselineId: published.id,
+                baselineCatalogRevision: published.publication?.catalogRevision,
+                baselineCandidateId: published.validation?.candidate.id,
+            },
+            publicationDispatchAt: expect.any(Date),
+        })
+        expect(automatic.history.at(-1)).toMatchObject({
+            status: 'approved',
+            actorId: null,
+        })
+        expect(
+            await db.transaction((tx) =>
+                isAutomaticApprovalCurrent(automatic, tx),
+            ),
+        ).toBe(true)
+        await setAppAutoUpdatesPausedService(
+            { appId: published.appId, paused: true },
+            staff,
+        )
+        expect(
+            await db.transaction((tx) =>
+                isAutomaticApprovalCurrent(automatic, tx),
+            ),
+        ).toBe(false)
+        await db
+            .delete(marketplaceSubmissions)
+            .where(eq(marketplaceSubmissions.id, automaticId))
+        await db
+            .delete(marketplaceAppAutoUpdates)
+            .where(eq(marketplaceAppAutoUpdates.appId, published.appId))
         await stopSubmissionService(
             {
                 id: first.id,
@@ -1241,6 +1423,17 @@ export async function exerciseSubmissionLifecycle() {
         if (oldToken === undefined)
             delete process.env.MARKETPLACE_CANDIDATE_GITHUB_TOKEN
         else process.env.MARKETPLACE_CANDIDATE_GITHUB_TOKEN = oldToken
+        await db
+            .delete(marketplaceAppAutoUpdates)
+            .where(
+                inArray(
+                    marketplaceAppAutoUpdates.appId,
+                    db
+                        .select({ appId: marketplaceSubmissions.appId })
+                        .from(marketplaceSubmissions)
+                        .where(eq(marketplaceSubmissions.submitterId, owner)),
+                ),
+            )
         await db
             .delete(marketplaceSubmissions)
             .where(eq(marketplaceSubmissions.submitterId, owner))

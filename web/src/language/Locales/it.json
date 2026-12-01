@@ -1,6 +1,18 @@
 {
     "submissions": {
         "title": "Invia app",
+        "autoUpdates": {
+            "title": "Aggiornamenti automatici",
+            "enabled": "Le versioni idonee possono essere aggiornate automaticamente.",
+            "paused": "Gli aggiornamenti automatici sono sospesi per questa app.",
+            "pause": "Sospendi gli aggiornamenti automatici",
+            "resume": "Riprendi gli aggiornamenti automatici",
+            "loadError": "Impossibile caricare l’impostazione degli aggiornamenti automatici."
+        },
+        "feedback": {
+            "autoUpdatesPaused": "Gli aggiornamenti automatici di questa app sono stati sospesi.",
+            "autoUpdatesResumed": "Gli aggiornamenti automatici di questa app sono ripresi."
+        },
         "steps": {
             "proofTitle": "Dimostra il repository",
             "proofDescription": "Richiedi una prova di proprietà e salva il valore nel repository. Poi potrai inviare da questo repository.",

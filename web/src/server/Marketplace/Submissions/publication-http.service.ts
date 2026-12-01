@@ -147,6 +147,7 @@ export async function handleCatalogPublicationRequest({
                         ...identity,
                         run,
                         previousRun: input.previousRun,
+                        automaticRightsVerified: input.automaticRightsVerified,
                     }),
                 )
             case 'published':

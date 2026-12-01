@@ -16,6 +16,7 @@ type QueryOptions = {
     queryKey: ReadonlyArray<unknown>
     queryFn: (context: { signal: AbortSignal }) => Promise<unknown>
     refetchInterval: number
+    enabled?: boolean
 }
 type MutationOptions = {
     mutationFn: (variables: unknown) => Promise<unknown>
@@ -35,14 +36,23 @@ let queryState: {
     isError: boolean
 }
 let mutationPending = false
+let autoUpdateStatus: { paused: boolean } | null
 
 const handlers = {
+    getAppAutoUpdateStatusHandler: vi.fn(async (_input: unknown) => ({
+        paused: false,
+    })),
     getDeveloperSubmissionsHandler: vi.fn(async (_input: unknown) => ({})),
     getReviewSubmissionsHandler: vi.fn(async (_input: unknown) => ({})),
     getDeveloperSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     getReviewSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     reviewSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     revokeSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
+    setAppAutoUpdatesPausedHandler: vi.fn(
+        async ({ data }: { data: { paused: boolean } }) => ({
+            paused: data.paused,
+        }),
+    ),
     withdrawSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
 }
 
@@ -50,6 +60,13 @@ vi.mock('react', () => hookReact)
 vi.mock('@tanstack/react-query', () => ({
     useQuery: (options: QueryOptions) => {
         queryCalls.push(options)
+        if (options.queryKey[0] === 'marketplace-auto-updates')
+            return {
+                data: autoUpdateStatus,
+                isPending: false,
+                isError: false,
+                refetch,
+            }
         return { ...queryState, refetch }
     },
     useQueryClient: () => ({ invalidateQueries: invalidate }),
@@ -98,6 +115,7 @@ const row = {
 function detail(status: string, overrides: Record<string, unknown> = {}) {
     return {
         id: submissionId,
+        request: { appId: row.appId },
         revision: 3,
         status,
         validation: { candidate: { id: candidateId } },
@@ -139,6 +157,7 @@ beforeEach(() => {
     queryCalls.length = 0
     pending.length = 0
     mutationPending = false
+    autoUpdateStatus = null
     queryState = { data: undefined, isPending: false, isError: false }
 })
 
@@ -283,7 +302,10 @@ describe('submission details logic', () => {
         'polls the %s detail through its own handler',
         async (mode, handler) => {
             renderDetails(mode, 'user-1')
-            const query = lastQuery()
+            const query = queryCalls.find(({ queryKey }) =>
+                queryKey.includes('detail'),
+            )
+            if (!query) throw new Error('Expected a detail query')
             expect(query.queryKey).toEqual([
                 'marketplace-submissions',
                 'user-1',
@@ -300,6 +322,49 @@ describe('submission details logic', () => {
             })
         },
     )
+
+    it('toggles an app pause in review mode and keeps developer mode isolated', async () => {
+        queryState.data = detail('published')
+        autoUpdateStatus = { paused: false }
+        const review = renderDetails()
+        const query = lastQuery()
+        expect(query.enabled).toBe(true)
+        const signal = new AbortController().signal
+        await query.queryFn({ signal })
+        expect(handlers.getAppAutoUpdateStatusHandler).toHaveBeenCalledWith({
+            data: { appId: row.appId },
+            signal,
+        })
+
+        review.handler.handleToggleAutoUpdates()
+        await settle()
+        expect(handlers.setAppAutoUpdatesPausedHandler).toHaveBeenCalledWith({
+            data: { appId: row.appId, paused: true },
+        })
+        expect(invalidate).toHaveBeenCalledWith({
+            queryKey: ['marketplace-auto-updates', 'rev-1', row.appId],
+        })
+        expect(toastSuccess).toHaveBeenCalledWith(
+            'submissions.feedback.autoUpdatesPaused',
+            {
+                title: 'submissions.title',
+            },
+        )
+
+        autoUpdateStatus = { paused: true }
+        renderDetails().handler.handleToggleAutoUpdates()
+        await settle()
+        expect(
+            handlers.setAppAutoUpdatesPausedHandler,
+        ).toHaveBeenLastCalledWith({
+            data: { appId: row.appId, paused: false },
+        })
+        const developer = renderDetails('developer', 'dev-1')
+        expect(lastQuery().enabled).toBe(false)
+        expect(developer.state.autoUpdateStatus).toBeNull()
+        developer.handler.handleToggleAutoUpdates()
+        expect(handlers.setAppAutoUpdatesPausedHandler).toHaveBeenCalledTimes(2)
+    })
 
     it('derives the allowed actions from mode and status', () => {
         queryState.data = detail('awaitingReview')

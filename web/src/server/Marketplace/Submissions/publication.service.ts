@@ -1,20 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
-import {
-    and,
-    eq,
-    inArray,
-    isNotNull,
-    isNull,
-    lte,
-    or,
-    sql,
-    type SQLWrapper,
-} from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import { PERMISSIONS } from '@/config/permissions.config.ts'
 import { db } from '@/db'
 import { marketplaceSubmissions, users } from '@/db/schema.ts'
 import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts'
 import {
+    automaticCatalogApprovalActorId,
     catalogPublicationQueueLimit,
     type CatalogRevocation,
 } from '@/lib/Marketplace/catalogPublication.ts'
@@ -27,7 +18,15 @@ import {
     type Publication,
 } from '@rentnerproxy/app-contracts'
 import { candidate } from '@rentnerproxy/app-contracts/schemas'
-import { candidateGitHubToken } from './github-credentials.service.ts'
+import {
+    candidateGitHubToken,
+    candidateInstallationGitHubToken,
+} from './github-credentials.service.ts'
+import {
+    isAutomaticApprovalCurrent,
+    isAutomaticReleaseCurrent,
+} from './auto-update-approval.service.ts'
+import { lockAppAutoUpdates } from './auto-update-settings.service.ts'
 import {
     assertCatalogPublisherRun,
     assertTerminalCatalogPublisherRunService,
@@ -43,6 +42,7 @@ import {
     auditedSubmissionWrite,
     changeSubmission,
     readSubmission,
+    storedSubmissionJson,
     SubmissionConflictError,
     submissionEvent,
     type Submission,
@@ -54,12 +54,6 @@ type PublicationIdentity = {
 }
 type PublicationAttempt = PublicationIdentity & { run: Publication['run'] }
 type PriorRun = Pick<Publication['run'], 'runId' | 'attempt'>
-
-function storedSubmissionJson(column: SQLWrapper) {
-    // Older Bun SQL writes stored these records as JSONB strings.
-    return sql`(case when jsonb_typeof(${column}) = 'string'
-        then (${column} #>> '{}')::jsonb else ${column} end)`
-}
 
 const storedApprovalRevision = sql<number>`(${storedSubmissionJson(marketplaceSubmissions.approval)}->>'revision')::integer`
 
@@ -113,10 +107,13 @@ function requireApproval(row: Submission, approvalRevision: number) {
 }
 
 async function validateHandoff(row: Submission) {
-    const token = await candidateGitHubToken()
+    const token = await (row.automaticApproval
+        ? candidateInstallationGitHubToken()
+        : candidateGitHubToken())
     if (!token) throw new Error('buildsUnavailable')
     try {
-        return await checkCurrentCandidate(row, token)
+        const claim = await checkCurrentCandidate(row, token)
+        return { claim, token }
     } catch (error) {
         await invalidateSubmission(row, error)
         throw error
@@ -321,7 +318,10 @@ export async function getApprovedPublicationService(
 }
 
 export async function authorizePublicationAttemptService(
-    input: PublicationAttempt & { previousRun?: PriorRun },
+    input: PublicationAttempt & {
+        previousRun?: PriorRun
+        automaticRightsVerified?: true
+    },
 ) {
     const run = candidate.shape.build.parse(input.run)
     assertCatalogPublisherRun(run)
@@ -329,19 +329,46 @@ export async function authorizePublicationAttemptService(
     const handoff = requireApproval(row, input.approvalRevision)
     const prior = authorizeClaim(row, run, input.previousRun)
     if (prior) await assertTerminalCatalogPublisherRunService(prior)
-    const claim = await validateHandoff(row)
+    const { claim, token } = await validateHandoff(row)
+    const pinned =
+        input.automaticRightsVerified &&
+        (await isAutomaticReleaseCurrent(row, claim, token))
     try {
         const revision = await auditedSubmissionWrite(null, async (tx) => {
-            const allowed = await isCurrentReviewer(
-                tx,
-                handoff.approval.actorId,
-            )
+            const manualAllowed =
+                !row.automaticApproval &&
+                handoff.approval.actorId !== automaticCatalogApprovalActorId &&
+                (await isCurrentReviewer(tx, handoff.approval.actorId))
+            await lockAppAutoUpdates(tx, row.appId)
             const current = await readSubmission(row.id, undefined, tx)
             const currentPrior = authorizeClaim(current, run, input.previousRun)
             if (currentPrior && !isDeepStrictEqual(currentPrior, prior))
                 throw new SubmissionConflictError()
             requireApproval(current, input.approvalRevision)
+            if (
+                !isDeepStrictEqual(
+                    row.automaticApproval,
+                    current.automaticApproval,
+                )
+            )
+                throw new SubmissionConflictError()
+            const allowed = current.automaticApproval
+                ? pinned && (await isAutomaticApprovalCurrent(current, tx))
+                : manualAllowed
             if (!allowed) {
+                if (current.automaticApproval && !current.publicationRun) {
+                    const event = submissionEvent(
+                        current.revision + 1,
+                        'awaitingReview',
+                        null,
+                    )
+                    const changed = await changeSubmission(tx, current, event, {
+                        approval: null,
+                        automaticApproval: null,
+                        nextCheckAt: expiresOrRecheck(current),
+                    })
+                    return { result: null, audit: changed.audit }
+                }
                 const event = submissionEvent(
                     current.revision + 1,
                     current.publicationRun ? 'revoked' : 'failed',
@@ -523,7 +550,9 @@ export async function reconcilePublicationService(
         | { neverPromoted: true },
 ) {
     const run = candidate.shape.build.parse(input.run)
+    const { appId } = await readSubmission(input.submissionId)
     return auditedSubmissionWrite(null, async (tx) => {
+        await lockAppAutoUpdates(tx, appId)
         const row = await readSubmission(input.submissionId, undefined, tx)
         const { approval } = requireApproval(row, input.approvalRevision)
         if (

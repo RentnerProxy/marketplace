@@ -1,6 +1,18 @@
 {
     "submissions": {
         "title": "Enviar apps",
+        "autoUpdates": {
+            "title": "Atualizações automáticas",
+            "enabled": "As versões elegíveis podem ser atualizadas automaticamente.",
+            "paused": "As atualizações automáticas estão em pausa para esta aplicação.",
+            "pause": "Pausar atualizações automáticas",
+            "resume": "Retomar atualizações automáticas",
+            "loadError": "Não foi possível carregar a definição de atualizações automáticas."
+        },
+        "feedback": {
+            "autoUpdatesPaused": "As atualizações automáticas desta aplicação foram pausadas.",
+            "autoUpdatesResumed": "As atualizações automáticas desta aplicação foram retomadas."
+        },
         "steps": {
             "proofTitle": "Comprovar o repositório",
             "proofDescription": "Solicite uma prova de propriedade e salve o valor no repositório. Depois você pode enviar a partir desse repositório.",

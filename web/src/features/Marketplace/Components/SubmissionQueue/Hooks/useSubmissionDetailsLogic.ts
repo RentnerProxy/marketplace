@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CANDIDATE_PIPELINE } from '@/config/submissions.config.ts'
 import useTranslationStore from '@/language/useTranslationStore.ts'
 import {
+    getAppAutoUpdateStatusHandler,
     getDeveloperSubmissionHandler,
     getReviewSubmissionHandler,
     reviewSubmissionHandler,
     revokeSubmissionHandler,
+    setAppAutoUpdatesPausedHandler,
     withdrawSubmissionHandler,
 } from '../../../middleware.ts'
 import { decisionInput, stopInput } from '../../../validation.ts'
@@ -38,6 +40,20 @@ export function useSubmissionDetailsLogic(
         refetchInterval: CANDIDATE_PIPELINE.pollMs,
     })
     const current = detail.isError ? undefined : detail.data
+    const reviewAppId = mode === 'review' ? current?.request.appId : undefined
+    const autoUpdateKey = ['marketplace-auto-updates', userId, reviewAppId]
+    const autoUpdates = useQuery({
+        queryKey: autoUpdateKey,
+        enabled: reviewAppId !== undefined,
+        queryFn: ({ signal }) =>
+            getAppAutoUpdateStatusHandler({
+                data: { appId: reviewAppId ?? '' },
+                signal,
+            }),
+        refetchInterval: CANDIDATE_PIPELINE.pollMs,
+    })
+    const updateStatus =
+        reviewAppId && !autoUpdates.isError ? autoUpdates.data : null
     const status = current?.status
     const canReview =
         mode === 'review' &&
@@ -97,10 +113,28 @@ export function useSubmissionDetailsLogic(
         },
     })
 
+    const updatePause = useMutation({
+        mutationFn: (data: { appId: string; paused: boolean }) =>
+            setAppAutoUpdatesPausedHandler({ data }),
+        onSuccess: async ({ paused }, { appId }) => {
+            await client.invalidateQueries({
+                queryKey: ['marketplace-auto-updates', userId, appId],
+            })
+            feedback.success(
+                paused ? 'autoUpdatesPaused' : 'autoUpdatesResumed',
+            )
+        },
+        onError: async (error) => {
+            feedback.error(error)
+            await autoUpdates.refetch()
+        },
+    })
+    const actionPending = action.isPending || updatePause.isPending
+
     function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         const intent = event.nativeEvent.submitter?.getAttribute('value')
-        if (!current || action.isPending) return
+        if (!current || actionPending) return
         if (
             ((intent === 'approve' || intent === 'reject') && canReview) ||
             (intent === 'revoke' && canRevoke) ||
@@ -108,6 +142,11 @@ export function useSubmissionDetailsLogic(
         ) {
             action.mutate({ intent, submission: current, reason })
         }
+    }
+
+    function handleToggleAutoUpdates() {
+        if (!reviewAppId || !updateStatus || actionPending) return
+        updatePause.mutate({ appId: reviewAppId, paused: !updateStatus.paused })
     }
 
     return {
@@ -120,9 +159,11 @@ export function useSubmissionDetailsLogic(
             canRevoke,
             canWithdraw,
             language,
-            actionPending: action.isPending,
+            actionPending,
+            autoUpdateStatus: updateStatus,
+            autoUpdatesError: Boolean(reviewAppId && autoUpdates.isError),
         },
         setter: { setReason },
-        handler: { handleSubmit },
+        handler: { handleSubmit, handleToggleAutoUpdates },
     }
 }

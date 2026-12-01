@@ -23,6 +23,9 @@ export const catalogPublisherAudience =
 export const catalogPublisherEnvironment = 'app-catalog-publishing'
 export const catalogPublisherWorkflow =
     '.github/workflows/app-catalog-publish.yml'
+// The signed approval contract requires a UUID. The system audit actor is null.
+export const automaticCatalogApprovalActorId =
+    '00000000-0000-4000-8000-000000000001'
 
 const publicationIdentity = {
     submissionId: z.uuid(),
@@ -47,6 +50,7 @@ export const catalogPublicationRequest = z.discriminatedUnion('operation', [
         operation: z.literal('authorize'),
         ...publicationIdentity,
         previousRun: priorRun.optional(),
+        automaticRightsVerified: z.literal(true).optional(),
     }),
     z.strictObject({
         operation: z.literal('neverPromoted'),

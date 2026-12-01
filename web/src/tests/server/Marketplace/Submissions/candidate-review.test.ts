@@ -153,3 +153,59 @@ test('binds the review receipt to exact bytes, source, evidence, permissions and
         verify(receipt, { ...run, conclusion: 'failure' }),
     ).rejects.toThrow('invalidEvidence')
 })
+
+test('automatic candidates may update the config schema path consistently across targets', async () => {
+    const claim = fixtureClaim()
+    const manual = fixtureSubmission(claim)
+    const automatic = {
+        ...manual,
+        automaticRelease: {
+            id: '31',
+            tag: 'v1.1.0',
+            commit: manual.request.commit,
+        },
+    }
+    const consistent = await fixtureCandidate(
+        automatic,
+        claim,
+        undefined,
+        () => 'schemas/updated.json',
+    )
+    await expect(
+        verifySubmissionReceipt(
+            consistent.receipt,
+            automatic,
+            claim,
+            consistent.run,
+            consistent.bundle,
+            consistent.evidence,
+        ),
+    ).resolves.toMatchObject({ candidate: consistent.receipt.candidate })
+    await expect(
+        verifySubmissionReceipt(
+            consistent.receipt,
+            manual,
+            claim,
+            consistent.run,
+            consistent.bundle,
+            consistent.evidence,
+        ),
+    ).rejects.toThrow('invalidEvidence')
+    const different = await fixtureCandidate(
+        automatic,
+        claim,
+        undefined,
+        (target) =>
+            target === 'linux-amd64' ? 'schemas/updated.json' : undefined,
+    )
+    await expect(
+        verifySubmissionReceipt(
+            different.receipt,
+            automatic,
+            claim,
+            different.run,
+            different.bundle,
+            different.evidence,
+        ),
+    ).rejects.toThrow('invalidEvidence')
+})

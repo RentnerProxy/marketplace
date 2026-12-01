@@ -965,6 +965,7 @@ dependencies = [
 name = "marketplace-app-pipeline"
 version = "0.1.0"
 dependencies = [
+ "rentnerproxy-app-contracts",
  "rentnerproxy-app-pipeline",
  "rentnerproxy-artifacts",
  "serde",

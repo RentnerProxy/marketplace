@@ -67,6 +67,14 @@
         "removeAssignment": "Zuweisung aufheben",
         "noAssignment": "Zuweisung aufgehoben",
         "actionFailed": "Aktion fehlgeschlagen",
+        "autoUpdates": {
+            "title": "Automatische Updates",
+            "enabled": "Geeignete Versionen können automatisch veröffentlicht werden.",
+            "paused": "Automatische Updates sind für diese App pausiert.",
+            "pause": "Automatische Updates pausieren",
+            "resume": "Automatische Updates fortsetzen",
+            "loadError": "Die Einstellung für automatische Updates konnte nicht geladen werden."
+        },
         "status": {
             "submitted": "Eingereicht",
             "validating": "Validierung läuft",
@@ -96,6 +104,8 @@
             "approvalRevoked": "Der Prüfer hat keine Berechtigung mehr, diesen Kandidaten freizugeben."
         },
         "feedback": {
+            "autoUpdatesPaused": "Die automatischen Updates für diese App wurden pausiert.",
+            "autoUpdatesResumed": "Die automatischen Updates für diese App wurden fortgesetzt.",
             "claim": "Der Besitznachweis ist bereit.",
             "submit": "Die Version wurde zur Validierung eingereiht.",
             "approve": "Die exakte Version wurde freigegeben.",

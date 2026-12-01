@@ -1,0 +1,143 @@
+import { and, desc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
+import { PERMISSIONS } from '@/config/permissions.config.ts'
+import { MARKETPLACE_AUTO_UPDATES as updates } from '@/config/submissions.config.ts'
+import { db } from '@/db'
+import {
+    marketplaceAppAutoUpdates as settings,
+    marketplaceSubmissions as submissions,
+    users,
+} from '@/db/schema.ts'
+import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts'
+import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
+import { requireMutationPermissionService } from '@/server/Auth/transaction-authorization.service.ts'
+import {
+    auditedSubmissionWrite,
+    storedSubmissionJson,
+    SubmissionConflictError,
+} from './submission-store.service.ts'
+
+const published = and(
+    eq(submissions.status, 'published'),
+    isNotNull(submissions.publication),
+)
+const revision = sql`(${storedSubmissionJson(submissions.publication)}->>'catalogRevision')::bigint`
+
+export async function lockAppAutoUpdates(
+    tx: DatabaseTransaction,
+    appId: string,
+) {
+    await tx.execute(
+        sql`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${'marketplace:auto-updates:' + appId}, 0))`,
+    )
+}
+
+export async function currentPublishedSubmission(
+    appId: string,
+    reader: Pick<typeof db, 'select'> = db,
+) {
+    const [row] = await reader
+        .select()
+        .from(submissions)
+        .where(and(eq(submissions.appId, appId), published))
+        .orderBy(sql`${revision} desc nulls last`, desc(submissions.id))
+        .limit(1)
+    return row
+}
+
+export async function appAutoUpdatesPaused(
+    appId: string,
+    reader: Pick<typeof db, 'select'> = db,
+) {
+    const [state] = await reader
+        .select({ paused: settings.paused })
+        .from(settings)
+        .where(eq(settings.appId, appId))
+    return state?.paused ?? false
+}
+
+export async function getAppAutoUpdateStatusService(appId: string) {
+    if (!(await currentPublishedSubmission(appId))) return null
+    return { paused: await appAutoUpdatesPaused(appId) }
+}
+
+export async function setAppAutoUpdatesPausedService(
+    input: { appId: string; paused: boolean },
+    actor: string,
+) {
+    return auditedSubmissionWrite(actor, async (tx) => {
+        await requireMutationPermissionService(
+            tx,
+            actor,
+            PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
+        )
+        const [user] = await tx
+            .select({ accountType: users.accountType })
+            .from(users)
+            .where(eq(users.id, actor))
+        if (user?.accountType !== 'staff') throw new PermissionDeniedError()
+        const { appId, paused } = input
+        await lockAppAutoUpdates(tx, appId)
+        if (!(await currentPublishedSubmission(appId, tx)))
+            throw new SubmissionConflictError()
+        if ((await appAutoUpdatesPaused(appId, tx)) === paused)
+            return { result: { paused } }
+        await tx
+            .insert(settings)
+            .values({ appId, paused })
+            .onConflictDoUpdate({
+                target: settings.appId,
+                set: { paused, nextPollAt: null },
+            })
+        return {
+            result: { paused },
+            audit: {
+                action: 'marketplace.app.auto_updates_changed',
+                newValues: { appId, paused },
+            },
+        }
+    })
+}
+
+export async function leaseRegisteredAppForReleasePoll() {
+    const now = new Date()
+    const [due] = await db
+        .select({ appId: submissions.appId })
+        .from(submissions)
+        .leftJoin(settings, eq(settings.appId, submissions.appId))
+        .where(
+            and(
+                published,
+                or(isNull(settings.paused), eq(settings.paused, false)),
+                or(isNull(settings.nextPollAt), lte(settings.nextPollAt, now)),
+            ),
+        )
+        .groupBy(submissions.appId, settings.nextPollAt)
+        .orderBy(sql`${settings.nextPollAt} asc nulls first`, submissions.appId)
+        .limit(1)
+    if (!due) return undefined
+
+    return db.transaction(async (tx) => {
+        const { appId } = due
+        // Competing workers may select the same app; only one records a lease.
+        const [gate] = await tx
+            .select({
+                locked: sql<boolean>`pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended(${'marketplace:auto-updates:' + appId}, 0))`,
+            })
+            .from(sql`(values (1)) as candidate(value)`)
+        if (!gate?.locked) return undefined
+        const [state] = await tx
+            .select()
+            .from(settings)
+            .where(eq(settings.appId, appId))
+        if (state?.paused || (state?.nextPollAt && state.nextPollAt > now))
+            return undefined
+        const baseline = await currentPublishedSubmission(appId, tx)
+        if (!baseline) return undefined
+        const nextPollAt = new Date(now.getTime() + updates.releasePollMs)
+        await tx
+            .insert(settings)
+            .values({ appId, nextPollAt })
+            .onConflictDoUpdate({ target: settings.appId, set: { nextPollAt } })
+        return baseline
+    })
+}
