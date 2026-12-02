@@ -64,7 +64,7 @@ type FieldName = Parameters<
 
 // The values of Monitoring 1.1.0 as a developer copies them, with what the copy brings along.
 const pasted: Record<FieldName, string> = {
-    commit: ' 83B4E801D09E7C1A25E80C151AD8AF8C70A7DFA7',
+    commit: ' 83B4E801D09E7C1A25E80C151AD8AF8C70A7DFA7\t',
     path: '. ',
     appId: 'rentnerproxy.monitoring ',
     version: '\t1.1.0',
@@ -102,6 +102,14 @@ beforeEach(() => {
 })
 
 describe('developer submission logic', () => {
+    it('rejects a pasted commit with extra hex characters after trimming', async () => {
+        fill({ ...pasted, commit: ' ' + 'a'.repeat(41) + ' ' })
+        await submit()
+
+        expect(handlers.createSubmissionHandler).not.toHaveBeenCalled()
+        expect(invalidFields()).toEqual(['commit'])
+    })
+
     it('drops the spaces, tabs and line breaks a copied value brings at its ends', async () => {
         fill(pasted)
         await submit()

@@ -55,7 +55,7 @@ async function fetchPublicRepository(
     } catch (error) {
         if (
             error instanceof GitHubRequestError &&
-            [301, 302, 307, 404].includes(error.status)
+            [301, 302, 307, 308, 404].includes(error.status)
         ) {
             throw new RepositoryOwnershipError()
         }

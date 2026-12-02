@@ -9,6 +9,8 @@ import {
     candidateApiPath,
     githubJson,
     githubNumericId,
+    githubRequest,
+    readGitHubJson,
 } from './github.service.ts'
 
 export const candidateRunSchema = z.object({
@@ -71,12 +73,15 @@ export async function dispatchCandidate(
     token: string,
 ) {
     const { request } = submission
-    const output = await githubJson(
+    const response = await githubRequest(
         candidateApiPath('workflows/' + pipeline.workflowId + '/dispatches'),
         {
             token,
+            // This API version supports requesting run details explicitly.
+            apiVersion: '2022-11-28',
             input: {
                 ref: pipeline.branch,
+                return_run_details: true,
                 inputs: {
                     source_repository: claim.repository,
                     source_commit: request.commit,
@@ -87,8 +92,10 @@ export async function dispatchCandidate(
             },
         },
     )
-    return z.object({ workflow_run_id: githubNumericId }).parse(output)
-        .workflow_run_id
+    if (response.status === 204) return undefined
+    return z
+        .object({ workflow_run_id: githubNumericId })
+        .parse(await readGitHubJson(response)).workflow_run_id
 }
 
 export async function findCandidateRun(

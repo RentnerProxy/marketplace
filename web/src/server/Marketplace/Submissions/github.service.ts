@@ -41,11 +41,16 @@ export const githubNumericId = z
 
 export function githubRequest(
     path: string,
-    options: { token?: string; input?: object; redirect?: 'manual' } = {},
+    options: {
+        token?: string
+        input?: object
+        redirect?: 'manual'
+        apiVersion?: '2022-11-28' | '2026-03-10'
+    } = {},
 ) {
     const headers = new Headers({
         Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2026-03-10',
+        'X-GitHub-Api-Version': options.apiVersion ?? '2026-03-10',
         'User-Agent': 'RentnerProxy-Marketplace',
     })
     if (options.token) headers.set('Authorization', 'Bearer ' + options.token)
@@ -89,7 +94,10 @@ export async function githubJson(
     path: string,
     options?: Parameters<typeof githubRequest>[1],
 ): Promise<unknown> {
-    const response = await githubRequest(path, options)
+    return readGitHubJson(await githubRequest(path, options))
+}
+
+export async function readGitHubJson(response: Response): Promise<unknown> {
     const bytes = await readBoundedBytes(response, 2 * 1024 * 1024)
     const value: unknown = JSON.parse(bytes.toString('utf8'))
     return value

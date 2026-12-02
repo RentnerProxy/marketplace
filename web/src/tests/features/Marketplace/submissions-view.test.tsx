@@ -185,7 +185,15 @@ test('shows the ownership challenge, version fields and withdrawal for a develop
     })
     const html = render(client, <DeveloperSubmissions userId={userId} />)
     expect(html).toContain(repositoryChallenge(claim.id))
-    expect(html).toContain('submissions.commit')
+    const commit = html.match(
+        /<label\s[^>]*\bfor="([^"]+)"[^>]*>submissions\.commit<\/label>/,
+    )?.[1]
+    expect(commit).toBeDefined()
+    const commitInput = html
+        .match(/<input\b[^>]*>/g)
+        ?.find((input) => input.includes(`id="${commit}"`))
+    expect(commitInput).toBeDefined()
+    expect(commitInput).not.toMatch(/\smaxlength=/i)
     expect(html).toContain('submissions.configSchema')
     expect(html).toContain('submissions.submit')
     expect(html).toContain('submissions.steps.proofTitle')

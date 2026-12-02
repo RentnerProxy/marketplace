@@ -22,7 +22,8 @@ const initialFields = {
     configSchema: '',
 }
 const candidateFields = [
-    { name: 'commit', maxLength: 40 },
+    // Validate the full SHA after trimming pasted whitespace.
+    { name: 'commit', maxLength: undefined },
     { name: 'path', maxLength: 200 },
     { name: 'appId', maxLength: 97 },
     { name: 'version', maxLength: 64 },
@@ -33,7 +34,7 @@ const candidateFields = [
     { name: 'configSchema', maxLength: 240 },
 ] as const satisfies ReadonlyArray<{
     name: CandidateField
-    maxLength: number
+    maxLength: number | undefined
 }>
 
 type CandidateField = keyof typeof initialFields

@@ -188,21 +188,27 @@ describe('app candidate workflow identity', () => {
     })
 
     test('requires a complete, bounded list of blobs for the exact source tree', () => {
+        const blob = {
+            type: 'blob',
+            mode: '100644',
+            sha: 'b'.repeat(40),
+            size: 300,
+        }
         const tree = {
             sha: commit,
             truncated: false,
-            tree: [{ type: 'blob', sha: 'b'.repeat(40), size: 300 }],
+            tree: [blob],
         }
-        expect(checkSourceTree(tree, commit)).toEqual(['b'.repeat(40)])
+        expect(checkSourceTree(tree, commit)).toEqual([blob.sha])
         for (const candidate of [
             { ...tree, sha: 'b'.repeat(40) },
             { ...tree, truncated: true },
-            { ...tree, tree: [{ type: 'blob', sha: commit }] },
+            { ...tree, tree: [{ ...blob, size: undefined }] },
             {
                 ...tree,
-                tree: [{ type: 'blob', sha: commit, size: 64 * 1024 * 1024 }],
+                tree: [{ ...blob, size: 64 * 1024 * 1024 }],
             },
-            { ...tree, tree: [{ type: 'commit', sha: commit }] },
+            { ...tree, tree: [{ ...blob, type: 'commit', mode: '160000' }] },
         ])
             expect(() => checkSourceTree(candidate, commit)).toThrow()
     })
@@ -210,6 +216,7 @@ describe('app candidate workflow identity', () => {
     test('selects unique admitted blob IDs even when thousands of paths share an object', () => {
         const blobs = Array.from({ length: 2000 }, (_, index) => ({
             type: 'blob',
+            mode: '100644',
             sha: index.toString(16).padStart(40, '0'),
             size: 120,
         }))
