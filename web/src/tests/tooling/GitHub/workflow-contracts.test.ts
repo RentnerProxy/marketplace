@@ -116,9 +116,10 @@ test('CI preserves language, coverage and native contract checks and isolates Po
         })
         .parse(database)
     const { postgres } = databaseJob.services
-    expect(await read('Dockerfile')).toContain(
-        `FROM ${postgres.image} AS postgres-runtime`,
-    )
+    const postgresRuntime = (await read('Dockerfile')).match(
+        /^FROM (\S+) AS postgres-runtime$/m,
+    )?.[1]
+    expect(postgresRuntime?.split('@')[0]).toBe(postgres.image)
     expect(postgres.ports).toEqual(['127.0.0.1:5432:5432'])
     const testDatabase = new URL(databaseJob.env.TEST_DATABASE_URL)
     expect(testDatabase.hostname).toBe('127.0.0.1')
@@ -356,7 +357,12 @@ test('Bun and Docker toolchain pins agree and actions are maintained through Dep
         .object({ packageManager: z.string() })
         .parse(JSON.parse(await read('package.json')))
     const bunVersion = manifest.packageManager.replace(/^bun@/, '')
-    expect(await read('Dockerfile')).toContain('ARG BUN_VERSION=' + bunVersion)
+    const dockerfile = await read('Dockerfile')
+    expect(dockerfile).toContain(`FROM oven/bun:${bunVersion}-alpine@sha256:`)
+    for (const line of dockerfile.split(/\r?\n/)) {
+        if (line.startsWith('FROM ') && line.split(' ')[1]?.includes(':'))
+            expect(line).toMatch(/@sha256:[a-f0-9]{64} AS /)
+    }
     expect((await workflow('ci')).env?.BUN_VERSION).toBe(bunVersion)
     const config = z
         .object({
