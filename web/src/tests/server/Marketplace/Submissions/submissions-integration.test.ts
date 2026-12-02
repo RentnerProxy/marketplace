@@ -83,7 +83,10 @@ test('exposes a developer registration ID only while its published claim is acti
         const [oldDetail, sameDetail, currentDetail, reviewDetail] =
             await Promise.all([
                 submissionDetailService(oldRegistration.id, active.submitterId),
-                submissionDetailService(sameRegistration.id, active.submitterId),
+                submissionDetailService(
+                    sameRegistration.id,
+                    active.submitterId,
+                ),
                 submissionDetailService(current.id, active.submitterId),
                 submissionDetailService(current.id),
             ])
@@ -97,7 +100,12 @@ test('exposes a developer registration ID only while its published claim is acti
             .where(eq(schema.marketplaceSubmissions.appId, appId))
         await db
             .delete(schema.marketplaceRepositoryClaims)
-            .where(inArray(schema.marketplaceRepositoryClaims.id, [previous.id, active.id]))
+            .where(
+                inArray(schema.marketplaceRepositoryClaims.id, [
+                    previous.id,
+                    active.id,
+                ]),
+            )
     }
 })
 

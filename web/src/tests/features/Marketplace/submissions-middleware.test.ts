@@ -63,9 +63,12 @@ vi.mock('@/server/Marketplace/Submissions/submit.service.ts', () => ({
 vi.mock('@/server/Marketplace/Submissions/submission-store.service.ts', () => ({
     listSubmissionsService: service,
 }))
-vi.mock('@/server/Marketplace/Submissions/submission-detail.service.ts', () => ({
-    submissionDetailService: service,
-}))
+vi.mock(
+    '@/server/Marketplace/Submissions/submission-detail.service.ts',
+    () => ({
+        submissionDetailService: service,
+    }),
+)
 vi.mock('@/server/RateLimit/rateLimit.service.ts', () => ({
     enforceRateLimit: rateLimit,
 }))

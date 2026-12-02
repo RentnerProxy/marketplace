@@ -192,7 +192,9 @@ export function SubmissionDetails({
                 {state.registrationId && (
                     <section className="space-y-2 rounded-xl border border-border-dark bg-(--marketplace-surface-subtle) p-4 text-sm">
                         <h3 className="font-extrabold text-(color:--marketplace-ink-soft)">
-                            {t('submissions.releaseNotifications.registrationId')}
+                            {t(
+                                'submissions.releaseNotifications.registrationId',
+                            )}
                         </h3>
                         <p className="wrap-anywhere text-secondary-text">
                             {t('submissions.releaseNotifications.setup', {

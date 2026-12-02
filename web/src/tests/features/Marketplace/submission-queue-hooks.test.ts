@@ -428,7 +428,11 @@ describe('submission details logic', () => {
             )
         } finally {
             if (originalNavigator)
-                Object.defineProperty(globalThis, 'navigator', originalNavigator)
+                Object.defineProperty(
+                    globalThis,
+                    'navigator',
+                    originalNavigator,
+                )
             else Reflect.deleteProperty(globalThis, 'navigator')
         }
     })
