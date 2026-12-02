@@ -70,7 +70,7 @@ describe('self-contained appliance deployment', function () {
 
     test('packages the server, tools and fixed private targets without a host control socket', function () {
         expect(dockerfile).toMatch(
-            /^FROM postgres:18\.\d+-alpine3\.\d+ AS postgres-runtime$/mu,
+            /^FROM postgres:18\.\d+-alpine3\.\d+@sha256:[a-f0-9]{64} AS postgres-runtime$/mu,
         )
         expect(dockerfile).toContain('COPY --from=postgres-runtime / /')
         for (const assignment of [
