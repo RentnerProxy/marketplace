@@ -397,6 +397,42 @@ describe('submission details logic', () => {
         })
     })
 
+    it('copies the published repository claim ID and reports clipboard errors', async () => {
+        const claimId = '019f72d1-dc60-7040-bdac-9e201573f001'
+        const writeText = vi.fn(async (_text: string) => {})
+        const originalNavigator = Object.getOwnPropertyDescriptor(
+            globalThis,
+            'navigator',
+        )
+        Object.defineProperty(globalThis, 'navigator', {
+            configurable: true,
+            value: { clipboard: { writeText } },
+        })
+        try {
+            queryState.data = detail('published', {
+                request: { appId: row.appId, claimId },
+                registrationId: claimId,
+            })
+            const { handler } = renderDetails('developer')
+            await handler.handleCopyRegistrationId()
+            expect(writeText).toHaveBeenCalledWith(claimId)
+            expect(toastSuccess).toHaveBeenCalledWith('common.copied', {
+                title: 'submissions.releaseNotifications.registrationId',
+            })
+
+            writeText.mockRejectedValueOnce(new Error('Clipboard denied'))
+            await handler.handleCopyRegistrationId()
+            expect(toastError).toHaveBeenCalledWith(
+                'submissions.releaseNotifications.copyFailed',
+                { title: 'submissions.releaseNotifications.registrationId' },
+            )
+        } finally {
+            if (originalNavigator)
+                Object.defineProperty(globalThis, 'navigator', originalNavigator)
+            else Reflect.deleteProperty(globalThis, 'navigator')
+        }
+    })
+
     it('approves the exact candidate with the entered reason and refreshes the queue', async () => {
         queryState.data = detail('awaitingReview')
         renderDetails().setter.setReason('Reviewed the exact commit')

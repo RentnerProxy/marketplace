@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { db } from '@/db'
 import {
@@ -141,17 +141,32 @@ export async function submitAutomaticCandidateService(
     version: string,
     automaticRelease: AutomaticRelease,
 ) {
-    return auditedSubmissionWrite(null, async (tx) => {
+    const result = await admitAutomaticCandidateService(
+        baseline,
+        claim,
+        version,
+        automaticRelease,
+    )
+    return typeof result === 'string' ? null : result
+}
+
+type AutomaticAdmission = { id: string } | 'settled' | 'deferred'
+
+export function admitAutomaticCandidateService(
+    baseline: Submission,
+    claim: typeof claims.$inferSelect,
+    version: string,
+    automaticRelease: AutomaticRelease,
+) {
+    return auditedSubmissionWrite<AutomaticAdmission>(null, async (tx) => {
         const { appId } = baseline
         await lockAppAutoUpdates(tx, appId)
         const current = await currentPublishedSubmission(appId, tx)
         if (
-            current?.id !== baseline.id ||
-            current.claimId !== claim.id ||
-            Bun.semver.order(version, current.version) <= 0 ||
-            (await appAutoUpdatesPaused(appId, tx))
+            current?.claimId !== claim.id ||
+            Bun.semver.order(version, current.version) <= 0
         )
-            return { result: null }
+            return { result: 'settled' }
 
         const [existing] = await tx
             .select({ id: submissions.id })
@@ -159,11 +174,25 @@ export async function submitAutomaticCandidateService(
             .where(
                 and(
                     eq(submissions.appId, appId),
-                    eq(submissions.version, version),
+                    or(
+                        eq(submissions.version, version),
+                        and(
+                            eq(submissions.claimId, claim.id),
+                            eq(
+                                sql<string>`${submissions.automaticRelease}->>'id'`,
+                                automaticRelease.id,
+                            ),
+                        ),
+                    ),
                 ),
             )
             .limit(1)
-        if (existing) return { result: null }
+        if (existing) return { result: 'settled' }
+        if (
+            current.id !== baseline.id ||
+            (await appAutoUpdatesPaused(appId, tx))
+        )
+            return { result: 'deferred' }
         const [active] = await tx
             .select({ id: submissions.id })
             .from(submissions)
@@ -180,7 +209,7 @@ export async function submitAutomaticCandidateService(
                 ),
             )
             .limit(1)
-        if (active) return { result: null }
+        if (active) return { result: 'deferred' }
 
         const inserted = await insertCandidate(
             tx,
@@ -193,7 +222,7 @@ export async function submitAutomaticCandidateService(
             claim,
             automaticRelease,
         )
-        return inserted ?? { result: null }
+        return inserted ?? { result: 'deferred' }
     })
 }
 

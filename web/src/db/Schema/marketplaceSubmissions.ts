@@ -3,8 +3,10 @@ import {
     check,
     boolean,
     customType,
+    foreignKey,
     index,
     integer,
+    primaryKey,
     timestamp,
     uniqueIndex,
     uuid,
@@ -46,6 +48,10 @@ export const marketplaceRepositoryClaims = appSchema.table(
         repository: varchar('repository', { length: 140 }).notNull(),
         repositoryId: varchar('repository_id', { length: 20 }).notNull(),
         ownerId: varchar('owner_id', { length: 20 }).notNull(),
+        releaseNotificationsEnabledAt: timestamp(
+            'release_notifications_enabled_at',
+            { withTimezone: true },
+        ),
         createdAt: timestamp('created_at', { withTimezone: true })
             .defaultNow()
             .notNull(),
@@ -57,6 +63,48 @@ export const marketplaceRepositoryClaims = appSchema.table(
             table.ownerId,
             table.repository,
         ),
+    ],
+)
+
+export const marketplaceReleaseNotifications = appSchema.table(
+    'marketplace_release_notifications',
+    {
+        repositoryId: varchar('repository_id', { length: 20 }).notNull(),
+        releaseId: varchar('release_id', { length: 20 }).notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.repositoryId, table.releaseId] })],
+)
+
+export const marketplaceReleaseDeliveries = appSchema.table(
+    'marketplace_release_deliveries',
+    {
+        repositoryId: varchar('repository_id', { length: 20 }).notNull(),
+        releaseId: varchar('release_id', { length: 20 }).notNull(),
+        claimId: uuid('claim_id')
+            .notNull()
+            .references(() => marketplaceRepositoryClaims.id),
+        nextAttemptAt: timestamp('next_attempt_at', {
+            withTimezone: true,
+        }).defaultNow(),
+        discarded: boolean('discarded').default(false).notNull(),
+        visibilityMisses: integer('visibility_misses').default(0).notNull(),
+    },
+    (table) => [
+        primaryKey({
+            name: 'marketplace_release_delivery_identity_pk',
+            columns: [table.repositoryId, table.releaseId, table.claimId],
+        }),
+        foreignKey({
+            name: 'marketplace_release_delivery_receipt_fk',
+            columns: [table.repositoryId, table.releaseId],
+            foreignColumns: [
+                marketplaceReleaseNotifications.repositoryId,
+                marketplaceReleaseNotifications.releaseId,
+            ],
+        }).onDelete('cascade'),
+        index('marketplace_release_delivery_due_idx')
+            .on(table.nextAttemptAt)
+            .where(sql`${table.nextAttemptAt} is not null`),
     ],
 )
 

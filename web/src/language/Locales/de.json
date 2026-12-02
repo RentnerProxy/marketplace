@@ -1,5 +1,12 @@
 {
     "submissions": {
+        "releaseNotifications": {
+            "registrationId": "Registrierungs-ID des Repositorys",
+            "copy": "Registrierungs-ID kopieren",
+            "setup": "Speichere diese ID im GitHub-Quellrepository als Actions-Repository-Variable {{variable}}, damit der Marketplace über neue Releases informiert wird.",
+            "location": "Sobald der Marketplace deine erste Version geprüft und veröffentlicht hat, findest du die Registrierungs-ID des Repositorys unten in den Details der aktuell veröffentlichten Version.",
+            "copyFailed": "Die ID konnte nicht kopiert werden. Markiere und kopiere den angezeigten Wert."
+        },
         "title": "Apps einreichen",
         "description": "Reiche eine App-Version aus einem festen GitHub-Commit ein und verfolge ihren Status.",
         "reviewTitle": "App-Freigaben",

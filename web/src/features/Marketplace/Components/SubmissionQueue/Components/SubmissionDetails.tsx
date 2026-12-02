@@ -1,5 +1,6 @@
 import type { TranslationKey } from '@/language/translation.ts'
 import { Textarea } from '@rentnerkev/inputs'
+import { Copy } from 'lucide-react'
 import { useId } from 'react'
 import { CANDIDATE_PIPELINE } from '@/config/submissions.config.ts'
 import useTranslationStore from '@/language/useTranslationStore.ts'
@@ -187,6 +188,31 @@ export function SubmissionDetails({
                 )}
                 {state.isError && (
                     <p role="alert">{t('submissions.loadError')}</p>
+                )}
+                {state.registrationId && (
+                    <section className="space-y-2 rounded-xl border border-border-dark bg-(--marketplace-surface-subtle) p-4 text-sm">
+                        <h3 className="font-extrabold text-(color:--marketplace-ink-soft)">
+                            {t('submissions.releaseNotifications.registrationId')}
+                        </h3>
+                        <p className="wrap-anywhere text-secondary-text">
+                            {t('submissions.releaseNotifications.setup', {
+                                variable: 'MARKETPLACE_REGISTRATION_ID',
+                            })}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <code className="wrap-anywhere font-mono text-primary-text">
+                                {state.registrationId}
+                            </code>
+                            <button
+                                type="button"
+                                className="marketplace-table-control inline-flex cursor-pointer items-center gap-2"
+                                onClick={handler.handleCopyRegistrationId}
+                            >
+                                <Copy aria-hidden="true" className="size-4" />
+                                {t('submissions.releaseNotifications.copy')}
+                            </button>
+                        </div>
+                    </section>
                 )}
                 {detail && (
                     <CandidateDetails

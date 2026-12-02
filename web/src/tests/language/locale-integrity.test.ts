@@ -35,13 +35,13 @@ const documents = Object.fromEntries(
 )
 const english = flatten(documents.en)
 
-test('every advertised language covers public/account/shared labels and preserves interpolation tokens', () => {
-    const publicKeys = Object.keys(english).filter((key) =>
-        /^(auth|marketplace|common|nav|language|layout)\./.test(key),
+test('every advertised language covers required labels and preserves interpolation tokens', () => {
+    const requiredKeys = Object.keys(english).filter((key) =>
+        /^(auth|marketplace|common|nav|language|layout|submissions\.releaseNotifications)\./.test(key),
     )
     for (const language of AVAILABLE_LANGUAGES) {
         const entries = flatten(documents[language])
-        for (const key of publicKeys) expect(entries[key]).toBeTruthy()
+        for (const key of requiredKeys) expect(entries[key]).toBeTruthy()
         for (const [key, value] of Object.entries(entries)) {
             expect(english[key]).toBeDefined()
             expect(

@@ -93,6 +93,9 @@ export default function DeveloperSubmissions({ userId }: { userId: string }) {
                                 })}
                             </p>
                         )}
+                        <p className="text-secondary-text">
+                            {t('submissions.releaseNotifications.location')}
+                        </p>
                     </div>
                 )}
             </SubmissionStep>

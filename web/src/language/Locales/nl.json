@@ -1,5 +1,12 @@
 {
     "submissions": {
+        "releaseNotifications": {
+            "registrationId": "Registratie-ID van de repository",
+            "copy": "Registratie-ID kopiëren",
+            "setup": "Sla deze ID in de bronrepository op GitHub op als Actions-repositoryvariabele met de naam {{variable}} om Marketplace over nieuwe releases te informeren.",
+            "location": "Nadat Marketplace je eerste versie heeft beoordeeld en gepubliceerd, vind je de registratie-ID van de repository hieronder bij de details van de momenteel gepubliceerde versie.",
+            "copyFailed": "De ID kon niet worden gekopieerd. Selecteer en kopieer de weergegeven waarde."
+        },
         "title": "Apps indienen",
         "autoUpdates": {
             "title": "Automatische updates",

@@ -55,6 +55,7 @@ import { Route as ApiAdminBackupsImportRouteImport } from './routes/api/admin/ba
 import { Route as ApiAuthProviderCallbackRouteImport } from './routes/api/auth/$provider/callback'
 import { Route as ApiAuthProviderCompleteRouteImport } from './routes/api/auth/$provider/complete'
 import { Route as ApiMarketplaceV1CatalogPublicationRouteImport } from './routes/api/marketplace/v1/catalog-publication'
+import { Route as ApiMarketplaceV1ReleaseEventsRouteImport } from './routes/api/marketplace/v1/release-events'
 import { Route as ApiProfilesUserIdBannerRouteImport } from './routes/api/profiles/$userId/banner'
 
 const IndexRoute = IndexRouteImport.update({
@@ -297,6 +298,12 @@ const ApiMarketplaceV1CatalogPublicationRoute =
     path: '/api/marketplace/v1/catalog-publication',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiMarketplaceV1ReleaseEventsRoute =
+  ApiMarketplaceV1ReleaseEventsRouteImport.update({
+    id: '/api/marketplace/v1/release-events',
+    path: '/api/marketplace/v1/release-events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiProfilesUserIdBannerRoute = ApiProfilesUserIdBannerRouteImport.update({
   id: '/api/profiles/$userId/banner',
   path: '/api/profiles/$userId/banner',
@@ -348,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$provider/callback': typeof ApiAuthProviderCallbackRoute
   '/api/auth/$provider/complete': typeof ApiAuthProviderCompleteRoute
   '/api/marketplace/v1/catalog-publication': typeof ApiMarketplaceV1CatalogPublicationRoute
+  '/api/marketplace/v1/release-events': typeof ApiMarketplaceV1ReleaseEventsRoute
   '/api/profiles/$userId/banner': typeof ApiProfilesUserIdBannerRoute
 }
 export interface FileRoutesByTo {
@@ -395,6 +403,7 @@ export interface FileRoutesByTo {
   '/api/auth/$provider/callback': typeof ApiAuthProviderCallbackRoute
   '/api/auth/$provider/complete': typeof ApiAuthProviderCompleteRoute
   '/api/marketplace/v1/catalog-publication': typeof ApiMarketplaceV1CatalogPublicationRoute
+  '/api/marketplace/v1/release-events': typeof ApiMarketplaceV1ReleaseEventsRoute
   '/api/profiles/$userId/banner': typeof ApiProfilesUserIdBannerRoute
 }
 export interface FileRoutesById {
@@ -445,6 +454,7 @@ export interface FileRoutesById {
   '/api/auth/$provider/callback': typeof ApiAuthProviderCallbackRoute
   '/api/auth/$provider/complete': typeof ApiAuthProviderCompleteRoute
   '/api/marketplace/v1/catalog-publication': typeof ApiMarketplaceV1CatalogPublicationRoute
+  '/api/marketplace/v1/release-events': typeof ApiMarketplaceV1ReleaseEventsRoute
   '/api/profiles/$userId/banner': typeof ApiProfilesUserIdBannerRoute
 }
 export interface FileRouteTypes {
@@ -494,6 +504,7 @@ export interface FileRouteTypes {
     | '/api/auth/$provider/callback'
     | '/api/auth/$provider/complete'
     | '/api/marketplace/v1/catalog-publication'
+    | '/api/marketplace/v1/release-events'
     | '/api/profiles/$userId/banner'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -541,6 +552,7 @@ export interface FileRouteTypes {
     | '/api/auth/$provider/callback'
     | '/api/auth/$provider/complete'
     | '/api/marketplace/v1/catalog-publication'
+    | '/api/marketplace/v1/release-events'
     | '/api/profiles/$userId/banner'
   id:
     | '__root__'
@@ -590,6 +602,7 @@ export interface FileRouteTypes {
     | '/api/auth/$provider/callback'
     | '/api/auth/$provider/complete'
     | '/api/marketplace/v1/catalog-publication'
+    | '/api/marketplace/v1/release-events'
     | '/api/profiles/$userId/banner'
   fileRoutesById: FileRoutesById
 }
@@ -618,6 +631,7 @@ export interface RootRouteChildren {
   ApiAuthProviderCallbackRoute: typeof ApiAuthProviderCallbackRoute
   ApiAuthProviderCompleteRoute: typeof ApiAuthProviderCompleteRoute
   ApiMarketplaceV1CatalogPublicationRoute: typeof ApiMarketplaceV1CatalogPublicationRoute
+  ApiMarketplaceV1ReleaseEventsRoute: typeof ApiMarketplaceV1ReleaseEventsRoute
   ApiProfilesUserIdBannerRoute: typeof ApiProfilesUserIdBannerRoute
 }
 
@@ -945,6 +959,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMarketplaceV1CatalogPublicationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/marketplace/v1/release-events': {
+      id: '/api/marketplace/v1/release-events'
+      path: '/api/marketplace/v1/release-events'
+      fullPath: '/api/marketplace/v1/release-events'
+      preLoaderRoute: typeof ApiMarketplaceV1ReleaseEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/profiles/$userId/banner': {
       id: '/api/profiles/$userId/banner'
       path: '/api/profiles/$userId/banner'
@@ -1071,6 +1092,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthProviderCompleteRoute: ApiAuthProviderCompleteRoute,
   ApiMarketplaceV1CatalogPublicationRoute:
     ApiMarketplaceV1CatalogPublicationRoute,
+  ApiMarketplaceV1ReleaseEventsRoute: ApiMarketplaceV1ReleaseEventsRoute,
   ApiProfilesUserIdBannerRoute: ApiProfilesUserIdBannerRoute,
 }
 export const routeTree = rootRouteImport

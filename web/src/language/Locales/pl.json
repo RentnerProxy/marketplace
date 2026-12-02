@@ -1,5 +1,12 @@
 {
     "submissions": {
+        "releaseNotifications": {
+            "registrationId": "Identyfikator rejestracji repozytorium",
+            "copy": "Kopiuj identyfikator rejestracji",
+            "setup": "W repozytorium źródłowym na GitHubie zapisz ten identyfikator jako zmienną repozytorium Actions o nazwie {{variable}}, aby powiadamiać Marketplace o kolejnych wydaniach.",
+            "location": "Gdy Marketplace sprawdzi i opublikuje pierwszą wersję, identyfikator rejestracji repozytorium znajdziesz poniżej w szczegółach aktualnie opublikowanej wersji.",
+            "copyFailed": "Nie udało się skopiować identyfikatora. Zaznacz i skopiuj wyświetloną wartość."
+        },
         "title": "Zgłoś aplikacje",
         "autoUpdates": {
             "title": "Automatyczne aktualizacje",

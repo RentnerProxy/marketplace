@@ -35,6 +35,7 @@ import {
     dispatchApprovedCatalogPublication,
     pollRegisteredMarketplaceRelease,
 } from './release-automation.worker.ts'
+import { processNextReleaseNotificationService } from './release-notification.service.ts'
 import {
     auditedSubmissionWrite,
     changeSubmission,
@@ -339,6 +340,10 @@ export async function runCandidateValidationWorker(
                   run(
                       pollRegisteredMarketplaceRelease,
                       'marketplace.release.poll_unavailable',
+                  ),
+                  run(
+                      processNextReleaseNotificationService,
+                      'marketplace.release.notification_unavailable',
                   ),
                   run(
                       dispatchApprovedCatalogPublication,

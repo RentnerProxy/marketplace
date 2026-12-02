@@ -23,4 +23,5 @@ export const MARKETPLACE_AUTO_UPDATES = {
     releasePollMs: 10 * 60_000,
     pinsPerPoll: 3,
     dispatchRetryMs: 2 * 60_000,
+    releaseVisibilityAttempts: 8,
 } as const

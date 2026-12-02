@@ -6,21 +6,22 @@ import { commit } from '@rentnerproxy/app-contracts/schemas'
 import { publicRepositoryGitHubToken } from './github-credentials.service.ts'
 import {
     GitHubRequestError,
+    githubExactId,
     githubJson,
-    githubNumericId,
+    githubJsonWithExactIds,
 } from './github.service.ts'
 
 export class RepositoryOwnershipError extends Error {
-    constructor() {
-        super('ownershipChanged')
+    constructor(options?: ErrorOptions) {
+        super('ownershipChanged', options)
     }
 }
 
 const repositoryResponse = z.object({
-    id: githubNumericId,
+    id: githubExactId,
     full_name: repositoryName,
     private: z.boolean(),
-    owner: z.object({ id: githubNumericId }),
+    owner: z.object({ id: githubExactId }),
 })
 
 export async function readPublicRepository(repository: string) {
@@ -36,7 +37,7 @@ async function fetchPublicRepository(
 ) {
     try {
         const info = repositoryResponse.parse(
-            await githubJson('/repos/' + repository, {
+            await githubJsonWithExactIds('/repos/' + repository, {
                 token,
                 redirect: 'manual',
             }),
@@ -57,7 +58,7 @@ async function fetchPublicRepository(
             error instanceof GitHubRequestError &&
             [301, 302, 307, 308, 404].includes(error.status)
         ) {
-            throw new RepositoryOwnershipError()
+            throw new RepositoryOwnershipError({ cause: error })
         }
         throw error
     }
@@ -123,7 +124,7 @@ export async function verifyRepositoryClaim(
             error instanceof GitHubRequestError &&
             [404, 409].includes(error.status)
         ) {
-            throw new RepositoryOwnershipError()
+            throw new RepositoryOwnershipError({ cause: error })
         }
         throw error
     }
