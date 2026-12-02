@@ -4,22 +4,111 @@ inputs:
     package-set:
         description: Native package set to build
         required: true
+    cache-candidate-tools:
+        description: Cache candidate executables built from the verified driver checkout on Marketplace main
+        default: 'false'
+        required: false
 runs:
     using: composite
     steps:
-        - shell: bash
+        - name: Identify the verified candidate build
+          id: cache-config
+          if: >-
+              inputs.cache-candidate-tools == 'true' &&
+              (inputs.package-set == 'all' || inputs.package-set == 'pipeline') &&
+              github.repository == 'RentnerProxy/marketplace' &&
+              github.ref == 'refs/heads/main' &&
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              runner.os == 'Linux'
+          shell: bash
+          env:
+              CACHE_SCOPE: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.package-set }}
+              MARKETPLACE_NATIVE_SET: ${{ inputs.package-set }}
+              BUILD_INPUTS: ${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          run: |
+              set -euo pipefail
+              driver_sha="$(git rev-parse HEAD)"
+              test -n "$BUILD_INPUTS"
+              cache_dir="$RUNNER_TEMP/marketplace-candidate-tools"
+              {
+                  printf 'key=marketplace-candidate-tools-v1-%s-%s-%s\n' "$CACHE_SCOPE" "$driver_sha" "$BUILD_INPUTS"
+                  printf 'paths<<EOF\n%s/marketplace-app-pipeline\n' "$cache_dir"
+                  if [[ "$MARKETPLACE_NATIVE_SET" == all ]]; then
+                      printf '%s/marketplace-tooling\n' "$cache_dir"
+                  fi
+                  printf 'EOF\n'
+              } >> "$GITHUB_OUTPUT"
+
+        - name: Restore candidate executables
+          id: restore
+          if: steps.cache-config.outputs.key != ''
+          continue-on-error: true
+          uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              key: ${{ steps.cache-config.outputs.key }}
+              path: ${{ steps.cache-config.outputs.paths }}
+
+        - name: Build or install native Marketplace tools
+          shell: bash
           working-directory: core
           env:
               MARKETPLACE_NATIVE_SET: ${{ inputs.package-set }}
+              CACHE_KEY: ${{ steps.cache-config.outputs.key }}
+              CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
           run: |
               set -euo pipefail
               case "$MARKETPLACE_NATIVE_SET" in
-                  tooling) packages=(-p marketplace-tooling) ;;
-                  pipeline) packages=(-p marketplace-app-pipeline) ;;
-                  all) packages=(-p marketplace-tooling -p marketplace-app-pipeline) ;;
+                  tooling)
+                      packages=(-p marketplace-tooling)
+                      executables=(marketplace-tooling)
+                      ;;
+                  pipeline)
+                      packages=(-p marketplace-app-pipeline)
+                      executables=(marketplace-app-pipeline)
+                      ;;
+                  all)
+                      packages=(-p marketplace-tooling -p marketplace-app-pipeline)
+                      executables=(marketplace-tooling marketplace-app-pipeline)
+                      ;;
                   *) exit 1 ;;
               esac
+
+              cache_dir="$RUNNER_TEMP/marketplace-candidate-tools"
+              if [[ -n "$CACHE_KEY" && "$CACHE_HIT" == true ]]; then
+                  complete=true
+                  for executable in "${executables[@]}"; do
+                      file="$cache_dir/$executable"
+                      if [[ ! -f "$file" || ! -x "$file" || -L "$file" ]]; then
+                          complete=false
+                          break
+                      fi
+                  done
+                  if [[ "$complete" == true ]]; then
+                      mkdir -p target/release
+                      for executable in "${executables[@]}"; do
+                          install "$cache_dir/$executable" "target/release/$executable"
+                      done
+                      exit 0
+                  fi
+                  echo "::warning::Candidate tools cache is incomplete. Building the tools from source."
+              fi
+
               version="$(sed -nE 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' rust-toolchain.toml)"
               test -n "$version"
               rustup toolchain install "$version" --profile minimal
               cargo "+$version" build --locked --release "${packages[@]}"
+
+              if [[ -n "$CACHE_KEY" && "$CACHE_HIT" != true ]]; then
+                  for executable in "${executables[@]}"; do
+                      test -x "target/release/$executable"
+                      install -D "target/release/$executable" "$cache_dir/$executable"
+                  done
+              fi
+
+        - name: Save candidate executables
+          if: steps.cache-config.outputs.key != '' && steps.restore.outputs.cache-hit != 'true'
+          continue-on-error: true
+          uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              key: ${{ steps.cache-config.outputs.key }}
+              path: ${{ steps.cache-config.outputs.paths }}

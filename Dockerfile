@@ -1,6 +1,4 @@
-ARG BUN_VERSION=1.4.5
-
-FROM rust:1.100.0-alpine3.24 AS core-sources
+FROM rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS core-sources
 
 WORKDIR /app/core
 RUN apk add --no-cache musl-dev
@@ -48,13 +46,13 @@ RUN --mount=type=cache,id=rentnerproxy-marketplace-cargo-registry,target=/usr/lo
     && test -x /native/marketplace-app-pipeline \
     && test -x /native/marketplace-storage
 
-FROM valkey/valkey:9.2.1-alpine AS valkey-runtime
+FROM valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742 AS valkey-runtime
 
-FROM oven/bun:${BUN_VERSION}-alpine AS base
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS base
 
 WORKDIR /app
 
-FROM postgres:18.7-alpine3.24 AS postgres-runtime
+FROM postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 AS postgres-runtime
 
 # Marketplace starts PostgreSQL through its own supervisor and su-exec.
 RUN rm -f /usr/local/bin/gosu \
