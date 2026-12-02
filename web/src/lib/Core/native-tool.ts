@@ -7,6 +7,21 @@ import { fileURLToPath } from 'node:url'
 
 export type NativeTool = 'marketplace-app-pipeline' | 'marketplace-tooling'
 
+export class NativePackageValidationError extends Error {
+    constructor(message: string) {
+        const limit = 4096
+        const prefixLength = limit / 2
+        const suffixLength = limit - prefixLength - 1
+        super(
+            message.length <= limit
+                ? message
+                : message.slice(0, prefixLength) +
+                      '…' +
+                      message.slice(-suffixLength),
+        )
+    }
+}
+
 const maxOutputBytes = 32 * 1024 * 1024
 const defaultTimeout = 6 * 60_000
 const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -61,14 +76,17 @@ function decode<T>(
     status: number | null,
     stdout: Uint8Array,
     stderr: Uint8Array,
+    isPackageValidation = false,
 ): T {
     const utf8 = new TextDecoder('utf-8', { fatal: true })
     if (status !== 0) {
-        const message = utf8
-            .decode(stderr)
-            .replace(/\p{Cc}/gu, ' ')
-            .trim()
-        throw new Error(message.slice(0, 320) || 'Native tool failed')
+        const message =
+            utf8
+                .decode(stderr)
+                .replace(/\p{Cc}/gu, ' ')
+                .trim() || 'Native tool failed'
+        if (isPackageValidation) throw new NativePackageValidationError(message)
+        throw new Error(message.slice(0, 320))
     }
     const value: unknown = JSON.parse(utf8.decode(stdout))
     // Native commands own the response schemas used by their adapters.
@@ -118,7 +136,13 @@ async function runProcess<T>(
             boundedBytes(child.stderr, 16 * 1024),
             child.exited,
         ])
-        return decode<T>(code, stdout, stderr)
+        return decode<T>(
+            code,
+            stdout,
+            stderr,
+            tool === 'marketplace-app-pipeline' &&
+                args[0] === 'validate-package',
+        )
     } finally {
         if (child.exitCode === null && child.signalCode === null)
             child.kill('SIGKILL')

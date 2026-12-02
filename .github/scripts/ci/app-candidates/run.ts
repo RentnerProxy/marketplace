@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { parseCandidate, type AppManifest } from '@rentnerproxy/app-contracts'
 import { target } from '@rentnerproxy/app-contracts/schemas'
+import { NativePackageValidationError } from '../../../../web/src/lib/Core/native-tool.ts'
 import { runAppPipeline } from '../../native-tools.ts'
 import { validateCandidatePackage } from './archive.ts'
 import {
@@ -11,7 +12,6 @@ import {
     writeWorkflowOutputs,
 } from './context.ts'
 import { sealCandidate, sealTarget } from './evidence.ts'
-import { checkCandidateExtensions } from './extensions.ts'
 import { applianceImage, buildInSandbox } from './sandbox.ts'
 import { smokeInSandbox } from './runtime-smoke.ts'
 import { scanCandidate } from './scan.ts'
@@ -100,7 +100,7 @@ async function buildTarget(
         })
         const packageDirectory = join(directory, 'package')
         console.log(
-            'Checking archive boundaries, manifest, ELF and package files',
+            'Checking archive boundaries, manifest, ELF and package files including declared UI extensions',
         )
         const { manifest, manifestSha256 } = await validateCandidatePackage(
             tarPath,
@@ -110,8 +110,6 @@ async function buildTarget(
                 target: requestedTarget,
             },
         )
-        console.log('Checking the declared UI extensions against the catalog')
-        await checkCandidateExtensions(packageDirectory, manifest)
         console.log(
             'Scanning locked dependencies and checking package contents',
         )
@@ -261,22 +259,25 @@ async function main() {
     }
 }
 
+export function formatCandidateError(error: unknown) {
+    // Public logs contain only stage names and bounded diagnostics.
+    const message =
+        error instanceof z.ZodError
+            ? 'Candidate input, evidence or workflow metadata violates its schema'
+            : error instanceof Error
+              ? error.message
+              : 'Candidate workflow failed'
+    const sanitized = message.replace(/\p{Cc}/gu, ' ')
+    return error instanceof NativePackageValidationError
+        ? sanitized
+        : sanitized.slice(0, 300)
+}
+
 if (import.meta.main) {
     try {
         await main()
     } catch (error) {
-        // Public build logs contain stage names and bounded diagnostics, never
-        // untrusted command output, manifest values or scanner findings.
-        const message =
-            error instanceof z.ZodError
-                ? 'Candidate input, evidence or workflow metadata violates its schema'
-                : error instanceof Error
-                  ? error.message
-                  : 'Candidate workflow failed'
-        console.error(
-            'Candidate pipeline: ' +
-                message.replace(/\p{Cc}/gu, ' ').slice(0, 300),
-        )
+        console.error('Candidate pipeline: ' + formatCandidateError(error))
         process.exitCode = 1
     }
 }

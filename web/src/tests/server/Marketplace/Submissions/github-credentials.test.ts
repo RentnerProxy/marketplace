@@ -16,6 +16,7 @@ import { GitHubRequestError } from '@/server/Marketplace/Submissions/github.serv
 import {
     readPublicRepository,
     repositoryChallenge,
+    RepositoryOwnershipError,
     verifyRepositoryClaim,
 } from '@/server/Marketplace/Submissions/ownership.service.ts'
 import { fixtureClaim, repository } from './submission.fixture.ts'
@@ -191,6 +192,28 @@ test('keeps an installation token exchange failure separate from ownership check
     await expect(verifyRepositoryClaim(fixtureClaim())).rejects.toBeInstanceOf(
         GitHubRequestError,
     )
+    expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+test('treats a permanent redirect as a moved repository without following it', async () => {
+    const claim = fixtureClaim()
+    const fetcher = mockGitHub((url, init) => {
+        expect(url).toBe(`https://api.github.com/repos/${claim.repository}`)
+        expect(init?.redirect).toBe('manual')
+        expect(new Headers(init?.headers).get('X-GitHub-Api-Version')).toBe(
+            '2026-03-10',
+        )
+        return Promise.resolve(
+            Response.redirect(
+                'https://api.github.com/repos/fixture/moved',
+                308,
+            ),
+        )
+    })
+
+    await expect(
+        verifyRepositoryClaim(claim, 'a'.repeat(40), 'fixture'),
+    ).rejects.toBeInstanceOf(RepositoryOwnershipError)
     expect(fetcher).toHaveBeenCalledTimes(1)
 })
 

@@ -29,9 +29,9 @@ required-features = ["smoke-probe"]
 
 [dependencies]
 # Without the pipeline feature the SDK builds only its smoke module for the static probe binary.
-rentnerproxy-app-contracts = { version = "1.8.0", optional = true }
-rentnerproxy-app-pipeline = { version = "1.8.0", default-features = false }
-rentnerproxy-artifacts = "1.8.0"
+rentnerproxy-app-contracts = { version = "1.9.0", optional = true }
+rentnerproxy-app-pipeline = { version = "1.9.0", default-features = false }
+rentnerproxy-artifacts = "1.9.0"
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = "1.0"
 tar = { version = "0.4", default-features = false, optional = true }

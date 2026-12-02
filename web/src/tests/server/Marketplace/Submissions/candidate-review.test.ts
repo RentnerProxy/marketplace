@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test'
+import { expect, test, vi } from 'bun:test'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { submitInput } from '@/features/Marketplace/validation.ts'
 import {
     assertSubmissionRun,
+    dispatchCandidate,
     parseRunArtifact,
 } from '@/server/Marketplace/Submissions/candidate-run.service.ts'
 import { verifySubmissionReceipt } from '@/server/Marketplace/Submissions/candidate-review.service.ts'
@@ -62,6 +63,50 @@ test('rejects substituted workflow runs, reruns and mismatched correlation', asy
         ).toThrow('invalidEvidence')
     }
 })
+
+test.each([
+    [
+        Response.json({ workflow_run_id: Number.MAX_SAFE_INTEGER }),
+        '9007199254740991',
+    ],
+    [new Response(null, { status: 204 }), undefined],
+] as const)(
+    'requests candidate run details and accepts status $status',
+    async (response, runId) => {
+        const claim = fixtureClaim()
+        const submission = fixtureSubmission(claim)
+        const fetcher = vi
+            .spyOn(globalThis, 'fetch')
+            .mockResolvedValue(response)
+        try {
+            await expect(
+                dispatchCandidate(submission, claim, 'fixture'),
+            ).resolves.toBe(runId)
+            expect(fetcher).toHaveBeenCalledTimes(1)
+            const [url, init] = fetcher.mock.calls[0] ?? []
+            expect(url).toBe(
+                `https://api.github.com/repos/${pipeline.repository}/actions/workflows/${pipeline.workflowId}/dispatches`,
+            )
+            expect(init?.method).toBe('POST')
+            expect(new Headers(init?.headers).get('X-GitHub-Api-Version')).toBe(
+                '2022-11-28',
+            )
+            expect(JSON.parse(String(init?.body)) as unknown).toEqual({
+                ref: pipeline.branch,
+                return_run_details: true,
+                inputs: {
+                    source_repository: claim.repository,
+                    source_commit: submission.request.commit,
+                    source_path: submission.request.path,
+                    publisher_name: submission.request.publisherName,
+                    submission_id: submission.buildKey,
+                },
+            })
+        } finally {
+            fetcher.mockRestore()
+        }
+    },
+)
 
 test('rejects wrong-owner and expired Actions artifacts before review', async () => {
     const claim = fixtureClaim()

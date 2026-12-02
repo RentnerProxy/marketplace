@@ -12,6 +12,8 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validateCandidatePackage } from '../../../../../.github/scripts/ci/app-candidates/archive.ts'
+import { formatCandidateError } from '../../../../../.github/scripts/ci/app-candidates/run.ts'
+import { runAppPipeline } from '../../../../../.github/scripts/native-tools.ts'
 import type { AppManifest } from '@rentnerproxy/app-contracts'
 import { inspectCandidateLinkage } from './app-candidate-elf.test.helpers.ts'
 
@@ -181,6 +183,130 @@ async function verifyRejection(archive: Buffer, message: string) {
         expect(await readdir(scratch)).toEqual(['package.tar'])
     })
 }
+
+describe('native candidate UI extension validation', () => {
+    const declared: AppManifest = {
+        ...manifest,
+        requires: { ...manifest.requires, uiBridge: '>=1.0.0 <2.0.0' },
+        ui: { entrypoint: 'ui/index.html', slots: [] },
+    }
+
+    function extensionArchive(entry: string, extra = {}) {
+        const entries = fixtureEntries(JSON.stringify(declared))
+        entries[4] = {
+            path: './' + declared.api,
+            data: JSON.stringify({
+                ...api,
+                'x-rentnerproxy-extensions': {
+                    version: '1.0.0',
+                    extensions: [
+                        {
+                            target: 'app.page',
+                            id: 'checks',
+                            title: 'Checks',
+                            entry,
+                            navigation: {
+                                group: 'operations',
+                                icon: 'activity',
+                            },
+                        },
+                    ],
+                    ...extra,
+                },
+            }),
+        }
+        entries.push({
+            path: './ui/index.html',
+            data: '<!doctype html><title>Fixture</title>',
+        })
+        return tar(entries)
+    }
+
+    test('admits a page that opens the built-in overview route', async () => {
+        await withCandidateArchive(
+            extensionArchive('overview'),
+            async (input, output) => {
+                const result = await validateCandidatePackage(
+                    input,
+                    output,
+                    declared,
+                )
+                expect(result.manifest).toEqual(declared)
+                expect(
+                    await Bun.file(join(output, declared.api)).exists(),
+                ).toBe(true)
+            },
+        )
+    })
+
+    test.each([
+        [
+            'an undeclared route',
+            extensionArchive('settings'),
+            'api/openapi.json#/x-rentnerproxy-extensions/extensions/0/entry: Route must be declared in x-rentnerproxy-ui.routes or be overview',
+        ],
+        [
+            'an extension document that exceeds 8 KiB',
+            extensionArchive('overview', { padding: 'x'.repeat(8 * 1024) }),
+            'api/openapi.json#/x-rentnerproxy-extensions: UI extension JSON exceeds 8 KiB',
+        ],
+    ] as const)(
+        'reports the document, pointer and reason for %s',
+        async (_label, archive, message) => {
+            await withCandidateArchive(
+                archive,
+                async (input, output, scratch) => {
+                    const error = new Error(message)
+                    await expect(
+                        runAppPipeline('validate-package', {
+                            archivePath: input,
+                            outputDirectory: join(scratch, 'native-package'),
+                            source: declared.source,
+                            target: declared.target,
+                        }),
+                    ).rejects.toThrow(error)
+                    await expect(
+                        validateCandidatePackage(input, output, declared),
+                    ).rejects.toThrow(error)
+                    expect(await readdir(scratch)).toEqual(['package.tar'])
+                },
+            )
+        },
+    )
+
+    test.each([
+        ['within the log budget', 55, false],
+        ['beyond the log budget', 740, true],
+    ] as const)(
+        'preserves the reason after a long JSON Pointer %s',
+        async (_label, repetitions, elided) => {
+            const field = 'unexpected_' + 'option_'.repeat(repetitions)
+            const archive = extensionArchive('overview', { [field]: true })
+            await withCandidateArchive(archive, async (input, output) => {
+                const pointer = `api/openapi.json#/x-rentnerproxy-extensions/${field}`
+                const reason = ': Field is unsupported'
+                const formatted = await validateCandidatePackage(
+                    input,
+                    output,
+                    declared,
+                ).then(() => undefined, formatCandidateError)
+                if (elided) {
+                    expect(formatted).toHaveLength(4096)
+                    expect(formatted).toStartWith(pointer.slice(0, 2048) + '…')
+                    expect(formatted).toEndWith(reason)
+                } else {
+                    expect(formatted).toBe(pointer + reason)
+                }
+            })
+        },
+    )
+
+    test('keeps other workflow diagnostics single-line and bounded', () => {
+        expect(
+            formatCandidateError(new Error('Error\n' + 'x'.repeat(320))),
+        ).toBe('Error ' + 'x'.repeat(294))
+    })
+})
 
 describe('candidate package admission', () => {
     test('materializes a GNU-style ustar package with bound manifest bytes', async () => {

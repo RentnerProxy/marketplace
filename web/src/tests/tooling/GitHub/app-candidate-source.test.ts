@@ -82,12 +82,17 @@ function treeInfo(repository: string, tree: string) {
         .split('\0')
         .filter(Boolean)
         .map((line) => {
-            const match = /^\d+ (blob|tree) ([a-f0-9]{40}) +(\d+|-)\t/.exec(
+            const match = /^(\d{6}) (blob|tree) ([a-f0-9]{40}) +(\d+|-)\t/.exec(
                 line,
             )
             if (!match) throw new Error('Invalid Git fixture tree entry')
-            const [, type, sha, size] = match
-            return { type, sha, size: size === '-' ? undefined : Number(size) }
+            const [, mode, type, sha, size] = match
+            return {
+                mode,
+                type,
+                sha,
+                size: size === '-' ? undefined : Number(size),
+            }
         })
     return { sha: tree, truncated: false, tree: entries }
 }

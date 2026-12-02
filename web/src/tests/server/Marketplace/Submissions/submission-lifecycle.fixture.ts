@@ -383,6 +383,7 @@ export async function exerciseSubmissionLifecycle() {
                 method: 'POST',
                 body: {
                     ref: 'main',
+                    return_run_details: true,
                     inputs: {
                         source_repository: claim.repository,
                         source_commit: request.commit,
