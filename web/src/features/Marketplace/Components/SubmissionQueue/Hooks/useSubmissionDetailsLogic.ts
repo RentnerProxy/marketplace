@@ -1,4 +1,5 @@
 import { useState, type SubmitEvent } from 'react'
+import { toast } from '@rentnerkev/toasts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CANDIDATE_PIPELINE } from '@/config/submissions.config.ts'
 import useTranslationStore from '@/language/useTranslationStore.ts'
@@ -23,7 +24,7 @@ export function useSubmissionDetailsLogic(
     userId: string,
     id: string,
 ) {
-    const { language } = useTranslationStore()
+    const { language, t } = useTranslationStore()
     const [reason, setReason] = useState('')
     const client = useQueryClient()
     const feedback = useSubmissionFeedback()
@@ -55,6 +56,8 @@ export function useSubmissionDetailsLogic(
     const updateStatus =
         reviewAppId && !autoUpdates.isError ? autoUpdates.data : null
     const status = current?.status
+    const registrationId =
+        mode === 'developer' ? current?.registrationId : undefined
     const canReview =
         mode === 'review' &&
         status === 'awaitingReview' &&
@@ -149,9 +152,23 @@ export function useSubmissionDetailsLogic(
         updatePause.mutate({ appId: reviewAppId, paused: !updateStatus.paused })
     }
 
+    async function handleCopyRegistrationId() {
+        if (!registrationId) return
+        const title = t('submissions.releaseNotifications.registrationId')
+        try {
+            await navigator.clipboard.writeText(registrationId)
+            toast.success(t('common.copied'), { title })
+        } catch {
+            toast.error(t('submissions.releaseNotifications.copyFailed'), {
+                title,
+            })
+        }
+    }
+
     return {
         state: {
             detail: current,
+            registrationId,
             isPending: detail.isPending,
             isError: detail.isError,
             reason,
@@ -164,6 +181,10 @@ export function useSubmissionDetailsLogic(
             autoUpdatesError: Boolean(reviewAppId && autoUpdates.isError),
         },
         setter: { setReason },
-        handler: { handleSubmit, handleToggleAutoUpdates },
+        handler: {
+            handleSubmit,
+            handleToggleAutoUpdates,
+            handleCopyRegistrationId,
+        },
     }
 }

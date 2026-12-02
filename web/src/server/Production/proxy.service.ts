@@ -1,9 +1,10 @@
 import { PRODUCTION_HTTP_LIMITS } from '@/config/production-server.config.ts'
+import { releaseNotificationPath } from '@/lib/Marketplace/releaseNotification.ts'
 import { REALTIME_WS_PATH } from '@/lib/Realtime/realtimeProtocol.ts'
 import {
-    catalogPublicationMaxRequestBytes,
-    catalogPublicationRefusal,
-    isCatalogPublicationPost,
+    getMarketplaceAutomationPostBodyLimit,
+    marketplaceAutomationRefusal,
+    releaseNotificationUnavailable,
 } from '@/server/Marketplace/Submissions/publication-http-policy.ts'
 import {
     getTrustedForwardedProtocol,
@@ -59,9 +60,9 @@ function createProxyErrorResponse(
     )
 }
 
-export function createProductionCatalogPublicationRefusal(isHttps: boolean) {
+export function createProductionMarketplaceAutomationRefusal(isHttps: boolean) {
     return addProductionSecurityHeadersService(
-        catalogPublicationRefusal(),
+        marketplaceAutomationRefusal(),
         isHttps,
     )
 }
@@ -97,13 +98,13 @@ export async function proxyToInternalAppService(
     headers.set('x-forwarded-proto', proxyMetadata.publicProtocol)
     headers.set('x-app-client-ip', proxyMetadata.clientIp)
 
-    const isCatalogPublication = isCatalogPublicationPost(
+    const marketplaceBodyLimit = getMarketplaceAutomationPostBodyLimit(
         request.method,
         incomingUrl.pathname,
     )
-    const bodyLimit = isCatalogPublication
-        ? catalogPublicationMaxRequestBytes
-        : getProxyBodyLimit(request.method, incomingUrl.pathname)
+    const bodyLimit =
+        marketplaceBodyLimit ??
+        getProxyBodyLimit(request.method, incomingUrl.pathname)
     const declaredContentLength = request.headers.get('content-length')
     const declaredBodySize = declaredContentLength
         ? Number(declaredContentLength)
@@ -116,8 +117,8 @@ export async function proxyToInternalAppService(
             declaredBodySize < 0 ||
             declaredBodySize > bodyLimit)
     ) {
-        if (isCatalogPublication)
-            return createProductionCatalogPublicationRefusal(isHttps)
+        if (marketplaceBodyLimit !== undefined)
+            return createProductionMarketplaceAutomationRefusal(isHttps)
         return createProxyErrorResponse(
             413,
             'Der Request-Body ist zu groß.',
@@ -169,8 +170,17 @@ export async function proxyToInternalAppService(
             signal: proxySignal,
         })
     } catch (error) {
-        if (isCatalogPublication)
-            return createProductionCatalogPublicationRefusal(isHttps)
+        if (
+            marketplaceBodyLimit !== undefined &&
+            incomingUrl.pathname === releaseNotificationPath &&
+            !bodyLimitExceeded
+        )
+            return addProductionSecurityHeadersService(
+                releaseNotificationUnavailable(),
+                isHttps,
+            )
+        if (marketplaceBodyLimit !== undefined)
+            return createProductionMarketplaceAutomationRefusal(isHttps)
         if (bodyLimitExceeded) {
             return createProxyErrorResponse(
                 413,
@@ -190,9 +200,20 @@ export async function proxyToInternalAppService(
         throw error
     }
 
-    if (isCatalogPublication && !response.ok) {
+    if (marketplaceBodyLimit !== undefined && !response.ok) {
         void response.body?.cancel().catch(() => undefined)
-        return createProductionCatalogPublicationRefusal(isHttps)
+        const retryAfter = response.headers.get('retry-after')
+        if (
+            incomingUrl.pathname === releaseNotificationPath &&
+            response.status === 503 &&
+            retryAfter &&
+            /^\d{1,3}$/.test(retryAfter)
+        )
+            return addProductionSecurityHeadersService(
+                releaseNotificationUnavailable(retryAfter),
+                isHttps,
+            )
+        return createProductionMarketplaceAutomationRefusal(isHttps)
     }
     return addProductionSecurityHeadersService(
         response,

@@ -61,11 +61,11 @@ import {
     submitAutomaticCandidateService,
     submitCandidateService,
 } from '@/server/Marketplace/Submissions/submit.service.ts'
+import { submissionDetailService } from '@/server/Marketplace/Submissions/submission-detail.service.ts'
 import {
     readClaim,
     readSubmission,
     listSubmissionsService,
-    submissionDetailService,
     type Submission,
 } from '@/server/Marketplace/Submissions/submission-store.service.ts'
 import { reconcileNextSubmissionService } from '@/server/Marketplace/Submissions/validation.worker.ts'

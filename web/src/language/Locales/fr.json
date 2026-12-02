@@ -1,5 +1,12 @@
 {
     "submissions": {
+        "releaseNotifications": {
+            "registrationId": "Identifiant d’enregistrement du dépôt",
+            "copy": "Copier l’identifiant d’enregistrement",
+            "setup": "Dans le dépôt source sur GitHub, enregistrez cet identifiant dans une variable de dépôt Actions nommée {{variable}} pour signaler les prochaines versions à Marketplace.",
+            "location": "Lorsque Marketplace aura examiné et publié votre première version, vous trouverez l’identifiant d’enregistrement du dépôt dans les détails de la version actuellement publiée ci-dessous.",
+            "copyFailed": "Impossible de copier l’identifiant. Sélectionnez et copiez la valeur affichée."
+        },
         "title": "Soumettre des applis",
         "autoUpdates": {
             "title": "Mises à jour automatiques",

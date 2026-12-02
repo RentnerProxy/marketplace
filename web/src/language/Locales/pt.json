@@ -1,5 +1,12 @@
 {
     "submissions": {
+        "releaseNotifications": {
+            "registrationId": "ID de registro do repositório",
+            "copy": "Copiar ID de registro",
+            "setup": "No repositório de origem no GitHub, salve este ID como variável de repositório do Actions com o nome {{variable}} para avisar o Marketplace sobre novos lançamentos.",
+            "location": "Depois que o Marketplace analisar e publicar sua primeira versão, você encontrará o ID de registro do repositório nos detalhes da versão publicada atualmente.",
+            "copyFailed": "Não foi possível copiar o ID. Selecione e copie o valor exibido."
+        },
         "title": "Enviar apps",
         "autoUpdates": {
             "title": "Atualizações automáticas",

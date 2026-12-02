@@ -4,6 +4,7 @@ import { MARKETPLACE_AUTO_UPDATES as updates } from '@/config/submissions.config
 import { db } from '@/db'
 import {
     marketplaceAppAutoUpdates as settings,
+    marketplaceRepositoryClaims as claims,
     marketplaceSubmissions as submissions,
     users,
 } from '@/db/schema.ts'
@@ -21,6 +22,25 @@ const published = and(
     isNotNull(submissions.publication),
 )
 const revision = sql`(${storedSubmissionJson(submissions.publication)}->>'catalogRevision')::bigint`
+const latestPublication = [
+    sql`${revision} desc nulls last`,
+    desc(submissions.id),
+]
+
+export function currentPublishedClaims(
+    reader: Pick<typeof db, 'selectDistinctOn'> = db,
+) {
+    return reader
+        .selectDistinctOn([submissions.appId], {
+            appId: submissions.appId,
+            claimId: submissions.claimId,
+            submissionId: submissions.id,
+        })
+        .from(submissions)
+        .where(published)
+        .orderBy(submissions.appId, ...latestPublication)
+        .as('marketplace_current_published_claims')
+}
 
 export async function lockAppAutoUpdates(
     tx: DatabaseTransaction,
@@ -39,7 +59,7 @@ export async function currentPublishedSubmission(
         .select()
         .from(submissions)
         .where(and(eq(submissions.appId, appId), published))
-        .orderBy(sql`${revision} desc nulls last`, desc(submissions.id))
+        .orderBy(...latestPublication)
         .limit(1)
     return row
 }
@@ -100,19 +120,20 @@ export async function setAppAutoUpdatesPausedService(
 
 export async function leaseRegisteredAppForReleasePoll() {
     const now = new Date()
+    const current = currentPublishedClaims()
     const [due] = await db
-        .select({ appId: submissions.appId })
-        .from(submissions)
-        .leftJoin(settings, eq(settings.appId, submissions.appId))
+        .select({ appId: current.appId })
+        .from(current)
+        .innerJoin(claims, eq(claims.id, current.claimId))
+        .leftJoin(settings, eq(settings.appId, current.appId))
         .where(
             and(
-                published,
+                isNull(claims.releaseNotificationsEnabledAt),
                 or(isNull(settings.paused), eq(settings.paused, false)),
                 or(isNull(settings.nextPollAt), lte(settings.nextPollAt, now)),
             ),
         )
-        .groupBy(submissions.appId, settings.nextPollAt)
-        .orderBy(sql`${settings.nextPollAt} asc nulls first`, submissions.appId)
+        .orderBy(sql`${settings.nextPollAt} asc nulls first`, current.appId)
         .limit(1)
     if (!due) return undefined
 
@@ -133,6 +154,11 @@ export async function leaseRegisteredAppForReleasePoll() {
             return undefined
         const baseline = await currentPublishedSubmission(appId, tx)
         if (!baseline) return undefined
+        const [claim] = await tx
+            .select({ enabledAt: claims.releaseNotificationsEnabledAt })
+            .from(claims)
+            .where(eq(claims.id, baseline.claimId))
+        if (!claim || claim.enabledAt) return undefined
         const nextPollAt = new Date(now.getTime() + updates.releasePollMs)
         await tx
             .insert(settings)

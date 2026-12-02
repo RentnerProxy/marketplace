@@ -1,3 +1,4 @@
+import { githubId } from '@rentnerproxy/app-contracts/schemas'
 import { z } from 'zod'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 
@@ -38,6 +39,8 @@ export const githubNumericId = z
     .positive()
     .max(Number.MAX_SAFE_INTEGER)
     .transform(String)
+
+export const githubExactId = z.union([githubNumericId, githubId])
 
 export function githubRequest(
     path: string,
@@ -97,9 +100,34 @@ export async function githubJson(
     return readGitHubJson(await githubRequest(path, options))
 }
 
-export async function readGitHubJson(response: Response): Promise<unknown> {
+export async function githubJsonWithExactIds(
+    path: string,
+    options?: Parameters<typeof githubRequest>[1],
+): Promise<unknown> {
+    return readGitHubJson(await githubRequest(path, options), preserveExactId)
+}
+
+function preserveExactId(
+    key: string,
+    value: unknown,
+    context?: { source: string },
+) {
+    if (
+        key !== 'id' ||
+        typeof value !== 'number' ||
+        Number.isSafeInteger(value)
+    )
+        return value
+    const parsed = githubId.safeParse(context?.source)
+    return parsed.success ? parsed.data : value
+}
+
+export async function readGitHubJson(
+    response: Response,
+    reviver?: typeof preserveExactId,
+): Promise<unknown> {
     const bytes = await readBoundedBytes(response, 2 * 1024 * 1024)
-    const value: unknown = JSON.parse(bytes.toString('utf8'))
+    const value: unknown = JSON.parse(bytes.toString('utf8'), reviver)
     return value
 }
 

@@ -2,6 +2,7 @@ import { expect, test, vi } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
+import { createTranslator, type Translate } from '@/language/translation.ts'
 import DeveloperSubmissions from '@/features/Marketplace/DeveloperSubmissions.tsx'
 import OfficialApps from '@/features/Marketplace/OfficialApps.tsx'
 import { SubmissionQueue } from '@/features/Marketplace/Components/SubmissionQueue/index.tsx'
@@ -19,9 +20,14 @@ import {
     fixtureSubmission,
 } from '@/tests/server/Marketplace/Submissions/submission.fixture.ts'
 
-vi.mock('@/language/useTranslationStore.ts', () => ({
-    default: () => ({ language: 'en', t: (key: string) => key }),
-}))
+vi.mock('@/language/useTranslationStore.ts', () => {
+    const translate = createTranslator()
+    const t: Translate = (key, values) =>
+        key === 'submissions.releaseNotifications.setup'
+            ? translate(key, values)
+            : key
+    return { default: () => ({ language: 'en', t }) }
+})
 
 vi.mock('@/shared/Table/RowDetailsDialog.tsx', () => ({
     default: ({ title, children, footer }: RowDetailsDialogProps) => (
@@ -43,7 +49,13 @@ function render(client: QueryClient, component: ReactNode) {
     )
 }
 
-function queueFixture(mode: SubmissionMode, status: SubmissionStatus) {
+function queueFixture(
+    mode: SubmissionMode,
+    status: SubmissionStatus,
+    registrationId = mode === 'developer' && status === 'published'
+        ? claim.id
+        : null,
+) {
     const client = new QueryClient()
     const userId = mode === 'review' ? 'reviewer' : claim.submitterId
     const root = ['marketplace-submissions', userId, mode]
@@ -77,6 +89,7 @@ function queueFixture(mode: SubmissionMode, status: SubmissionStatus) {
             },
         ],
         publication: null,
+        registrationId: registrationId ?? undefined,
         revocationPending: status === 'revoked',
     }
     return { client, userId, mode, submission, root, detail }
@@ -164,6 +177,27 @@ test('shows an app-scoped resume control only to reviewers', () => {
     expect(renderDetails(developer)).not.toContain('submissions.autoUpdates')
 })
 
+test('shows a copyable repository registration ID only in published developer details', () => {
+    const html = renderDetails(queueFixture('developer', 'published'))
+    expect(html).toContain(`>${row.request.claimId}</code>`)
+    expect(html).toContain('MARKETPLACE_REGISTRATION_ID')
+    expect(html).toMatch(
+        /<button type="button"[^>]*>.*?submissions\.releaseNotifications\.copy<\/button>/,
+    )
+
+    for (const fixture of [
+        queueFixture('developer', 'awaitingReview'),
+        queueFixture('developer', 'approved'),
+        queueFixture('developer', 'revoked'),
+        queueFixture('developer', 'published', null),
+        queueFixture('review', 'published'),
+    ]) {
+        const hidden = renderDetails(fixture)
+        expect(hidden).not.toContain('submissions.releaseNotifications.copy')
+        expect(hidden).not.toContain('MARKETPLACE_REGISTRATION_ID')
+    }
+})
+
 test('shows the ownership challenge, version fields and withdrawal for a developer', () => {
     const fixture = queueFixture('developer', 'awaitingReview')
     const { client, userId } = fixture
@@ -197,6 +231,8 @@ test('shows the ownership challenge, version fields and withdrawal for a develop
     expect(html).toContain('submissions.configSchema')
     expect(html).toContain('submissions.submit')
     expect(html).toContain('submissions.steps.proofTitle')
+    expect(html).toContain('submissions.releaseNotifications.location')
+    expect(html).not.toContain('submissions.releaseNotifications.copy')
     expect(html).toContain('submissions.steps.versionTitle')
     expect(html).toContain('submissions.steps.storeTitle')
     expect(html).not.toContain('submissions.steps.versionLocked')

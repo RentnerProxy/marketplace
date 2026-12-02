@@ -19,10 +19,8 @@ import {
     listRepositoryClaimsService,
     submitCandidateService,
 } from '@/server/Marketplace/Submissions/submit.service.ts'
-import {
-    listSubmissionsService,
-    submissionDetailService,
-} from '@/server/Marketplace/Submissions/submission-store.service.ts'
+import { submissionDetailService } from '@/server/Marketplace/Submissions/submission-detail.service.ts'
+import { listSubmissionsService } from '@/server/Marketplace/Submissions/submission-store.service.ts'
 import { enforceRateLimit } from '@/server/RateLimit/rateLimit.service.ts'
 import { assertSameOriginRequest } from '@/server/Request/sameOrigin.service.ts'
 import {

@@ -10,7 +10,11 @@ import { BACKUP_LIMITS } from '@/config/backup.config.ts'
 import { IMAGE_UPLOAD_CONFIG } from '@/config/image-upload.config.ts'
 import { PRODUCTION_HTTP_LIMITS } from '@/config/production-server.config.ts'
 import { catalogPublicationPath } from '@/lib/Marketplace/catalogPublication.ts'
-import { catalogPublicationMaxRequestBytes } from '@/server/Marketplace/Submissions/publication-http-policy.ts'
+import { releaseNotificationPath } from '@/lib/Marketplace/releaseNotification.ts'
+import {
+    catalogPublicationMaxRequestBytes,
+    releaseNotificationMaxRequestBytes,
+} from '@/server/Marketplace/Submissions/publication-http-policy.ts'
 import { parseTrustedProxyRanges } from '@/server/Request/trustedProxy.service.ts'
 import {
     isLegacyUserBackgroundPath,
@@ -314,68 +318,115 @@ describe('Production HTTP-Services', function () {
         expect(response.headers.get('strict-transport-security')).toBeTruthy()
     })
 
-    it('returns the same catalog refusal for proxy and middleware decisions', async () => {
-        const fetchMock = vi.fn()
-        stubTestGlobal('fetch', fetchMock)
-        const endpoint = new URL(
-            catalogPublicationPath,
-            proxyConfig.configuredOrigin,
-        )
-        const handle = (headers?: Record<string, string>) =>
-            proxyToInternalAppService(
-                new Request(endpoint, { method: 'POST', headers }),
+    it.each([
+        [catalogPublicationPath, catalogPublicationMaxRequestBytes],
+        [releaseNotificationPath, releaseNotificationMaxRequestBytes],
+    ])(
+        'returns the same refusal for proxy and middleware decisions at %s',
+        async (pathname, maxBytes) => {
+            const fetchMock = vi.fn()
+            stubTestGlobal('fetch', fetchMock)
+            const endpoint = new URL(pathname, proxyConfig.configuredOrigin)
+            const handle = (headers?: Record<string, string>) =>
+                proxyToInternalAppService(
+                    new Request(endpoint, { method: 'POST', headers }),
+                    { clientIp: '203.0.113.5', publicProtocol: 'https' },
+                    proxyConfig,
+                )
+            const response = await handle({
+                'content-length': String(maxBytes + 1),
+            })
+            expect(response.status).toBe(403)
+            expect(response.headers.get('cache-control')).toBe('no-store')
+            const body = await response.text()
+            expect(body).toBe(JSON.stringify({ error: 'requestDenied' }))
+            expect(fetchMock).not.toHaveBeenCalled()
+
+            fetchMock
+                .mockResolvedValueOnce(
+                    Response.json(
+                        { error: 'internal' },
+                        {
+                            status: 503,
+                            headers: {
+                                'retry-after':
+                                    pathname === catalogPublicationPath
+                                        ? '3'
+                                        : 'invalid-delay',
+                                'x-robots-tag': 'noindex',
+                            },
+                        },
+                    ),
+                )
+                .mockResolvedValueOnce(
+                    Response.json(
+                        { error: 'requestDenied' },
+                        {
+                            status: 403,
+                            headers: {
+                                'x-robots-tag': 'noindex, nofollow, nosnippet',
+                            },
+                        },
+                    ),
+                )
+            const refused = await Promise.all([handle(), handle()])
+            expect(
+                refused.map(({ status, headers }) => ({
+                    status,
+                    headers: Object.fromEntries(headers),
+                })),
+            ).toEqual(
+                Array.from({ length: 2 }, () => ({
+                    status: response.status,
+                    headers: Object.fromEntries(response.headers),
+                })),
+            )
+            expect(
+                await Promise.all(refused.map((reply) => reply.text())),
+            ).toEqual([body, body])
+        },
+    )
+
+    it.each(['restore', 'unreachable'] as const)(
+        'returns a private retry signal for release notifications during %s',
+        async (failure) => {
+            const fetchMock = vi.fn()
+            if (failure === 'restore') {
+                fetchMock.mockResolvedValue(
+                    new Response('internal restore details', {
+                        status: 503,
+                        headers: { 'retry-after': '3' },
+                    }),
+                )
+            } else {
+                fetchMock.mockRejectedValue(
+                    new Error('internal connection refused'),
+                )
+            }
+            stubTestGlobal('fetch', fetchMock)
+            const response = await proxyToInternalAppService(
+                new Request(
+                    new URL(
+                        releaseNotificationPath,
+                        proxyConfig.configuredOrigin,
+                    ),
+                    { method: 'POST' },
+                ),
                 { clientIp: '203.0.113.5', publicProtocol: 'https' },
                 proxyConfig,
             )
-        const response = await handle({
-            'content-length': String(catalogPublicationMaxRequestBytes + 1),
-        })
-        expect(response.status).toBe(403)
-        expect(response.headers.get('cache-control')).toBe('no-store')
-        const body = await response.text()
-        expect(body).toBe(JSON.stringify({ error: 'requestDenied' }))
-        expect(fetchMock).not.toHaveBeenCalled()
 
-        fetchMock
-            .mockResolvedValueOnce(
-                Response.json(
-                    { error: 'internal' },
-                    {
-                        status: 503,
-                        headers: {
-                            'retry-after': '3',
-                            'x-robots-tag': 'noindex',
-                        },
-                    },
-                ),
+            expect(response.status).toBe(503)
+            expect(response.headers.get('retry-after')).toBe('3')
+            expect(response.headers.get('cache-control')).toBe('no-store')
+            expect(response.headers.get('x-robots-tag')).toBe(
+                'noindex, nofollow, nosnippet',
             )
-            .mockResolvedValueOnce(
-                Response.json(
-                    { error: 'requestDenied' },
-                    {
-                        status: 403,
-                        headers: {
-                            'x-robots-tag': 'noindex, nofollow, nosnippet',
-                        },
-                    },
-                ),
-            )
-        const refused = await Promise.all([handle(), handle()])
-        expect(
-            refused.map(({ status, headers }) => ({
-                status,
-                headers: Object.fromEntries(headers),
-            })),
-        ).toEqual(
-            Array.from({ length: 2 }, () => ({
-                status: response.status,
-                headers: Object.fromEntries(response.headers),
-            })),
-        )
-        expect(await Promise.all(refused.map((reply) => reply.text()))).toEqual(
-            [body, body],
-        )
-    })
+            expect(await response.json()).toEqual({
+                error: 'requestUnavailable',
+            })
+        },
+    )
 
     it('verwendet für Backup-Imports dieselbe zentrale Archivgrenze', async function () {
         const fetchMock = vi.fn()

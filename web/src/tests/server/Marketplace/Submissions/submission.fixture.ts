@@ -50,6 +50,7 @@ export function fixtureClaim(
         repository: repository.full_name,
         repositoryId: String(repository.id),
         ownerId: String(repository.owner.id),
+        releaseNotificationsEnabledAt: null,
         createdAt: new Date(),
     }
 }

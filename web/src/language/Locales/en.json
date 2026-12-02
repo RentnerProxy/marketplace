@@ -1,5 +1,12 @@
 {
     "submissions": {
+        "releaseNotifications": {
+            "registrationId": "Repository registration ID",
+            "copy": "Copy registration ID",
+            "setup": "In the source GitHub repository, save this ID as an Actions repository variable named {{variable}} to notify Marketplace of future releases.",
+            "location": "After Marketplace reviews and publishes your first version, find the repository registration ID in the currently published version’s details below.",
+            "copyFailed": "Could not copy the ID. Select and copy the displayed value."
+        },
         "title": "Submit apps",
         "description": "Submit an app version from an exact GitHub commit and track its status.",
         "reviewTitle": "App reviews",

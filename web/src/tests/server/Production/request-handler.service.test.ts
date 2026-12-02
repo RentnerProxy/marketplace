@@ -10,6 +10,7 @@ import {
     stubTestGlobal,
 } from '@/tests/shared/bunTestStubs.ts'
 import { getClientIp } from '@/lib/Request/clientRequestMeta.ts'
+import { releaseNotificationPath } from '@/lib/Marketplace/releaseNotification.ts'
 import {
     enforceRateLimit,
     RateLimitError,
@@ -349,6 +350,31 @@ describe('Produktions-Request-Handler', function () {
         delete process.env.INTERNAL_PROXY_SECRET
         delete globalThis.appRealtimeServer
     })
+
+    it.each([
+        ['POST', releaseNotificationPath, 403],
+        ['GET', releaseNotificationPath, 503],
+        ['POST', releaseNotificationPath + '/', 503],
+    ])(
+        'requires trusted proxy metadata for %s %s',
+        async (method, pathname, status) => {
+            const server = createUpgradeServer()
+            const response = await createHandler()(
+                new Request(publicOrigin + pathname, { method }),
+                server,
+            )
+            expect(response?.status).toBe(status)
+            if (status === 403) {
+                expect(response?.headers.get('x-robots-tag')).toBe(
+                    'noindex, nofollow, nosnippet',
+                )
+                expect(await response?.json()).toEqual({
+                    error: 'requestDenied',
+                })
+            }
+            expectNoDownstreamWork(server)
+        },
+    )
 
     for (const pathname of [
         '/api/example',
