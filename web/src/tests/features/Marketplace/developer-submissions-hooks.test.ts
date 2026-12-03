@@ -25,7 +25,12 @@ const pending: Array<Promise<unknown>> = []
 const toastSuccess = vi.fn()
 const toastError = vi.fn()
 const refetch = vi.fn(async (_queryKey: unknown[]) => {})
-const refetchQueries = vi.fn(async (_filters: { queryKey: unknown[] }) => {})
+const refetchQueries = vi.fn(
+    async (_filters: { queryKey: unknown[]; type: 'active' }) => {},
+)
+const removeQueries = vi.fn(
+    (_filters: { queryKey: unknown[]; type: 'inactive' }) => {},
+)
 const handlers = {
     createSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     getFirstReleaseChoicesHandler: vi.fn(async (_input: unknown) => ({})),
@@ -88,6 +93,7 @@ vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({
         invalidateQueries: vi.fn(async () => {}),
         refetchQueries,
+        removeQueries,
     }),
     useMutation: <Input>(options: MutationOptions<Input>) => ({
         isPending: false,
@@ -311,7 +317,7 @@ describe('first release submission logic', () => {
         })
     })
 
-    it('refetches every cached release source for the current check after an assignment changes', async () => {
+    it('refreshes active previews and discards inactive previews after an assignment changes', async () => {
         checkRelease(null)
         render('admin').handler.handlePathChange(monitor.path)
         render('admin')
@@ -326,8 +332,14 @@ describe('first release submission logic', () => {
         const { state, handler } = render('admin')
         expect(state.canSubmit).toBe(false)
         await handler.handleAssignmentChange()
+        const queryKey = queries.get('release')?.queryKey.slice(0, -1)
+        expect(removeQueries).toHaveBeenCalledWith({
+            queryKey,
+            type: 'inactive',
+        })
         expect(refetchQueries).toHaveBeenCalledWith({
-            queryKey: queries.get('release')?.queryKey.slice(0, -1),
+            queryKey,
+            type: 'active',
         })
         expect(refetch).not.toHaveBeenCalled()
         expect(render('admin').state.modulePath).toBe(monitor.path)

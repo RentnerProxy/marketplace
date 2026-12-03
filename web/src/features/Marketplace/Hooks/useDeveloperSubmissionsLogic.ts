@@ -237,7 +237,9 @@ export function useDeveloperSubmissionsLogic(
     }
 
     async function handleAssignmentChange() {
-        await client.refetchQueries({ queryKey: [...discoveryKey, 'source'] })
+        const queryKey = [...discoveryKey, 'source']
+        client.removeQueries({ queryKey, type: 'inactive' })
+        await client.refetchQueries({ queryKey, type: 'active' })
     }
 
     function submitCandidate(event: SubmitEvent<HTMLFormElement>) {
