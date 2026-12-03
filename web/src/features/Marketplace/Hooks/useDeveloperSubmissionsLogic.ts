@@ -11,7 +11,6 @@ import {
     requestRepositoryClaimHandler,
 } from '../middleware.ts'
 import { claimInput } from '../validation.ts'
-import type { DeveloperSubmissionsProps } from '../Types/components.types.ts'
 import { useSubmissionFeedback } from './useSubmissionFeedback.ts'
 
 const manualDiscovery = {
@@ -41,7 +40,7 @@ function discoveryErrorKey(error: Error | null): TranslationKey | null {
 
 export function useDeveloperSubmissionsLogic(
     userId: string,
-    area: DeveloperSubmissionsProps['area'],
+    canAssignOfficial: boolean,
 ) {
     const client = useQueryClient()
     const [repository, setRepository] = useState('')
@@ -126,7 +125,7 @@ export function useDeveloperSubmissionsLogic(
     const needsAssignment = officialApp && !module?.officialAssigned
     const canAssign = Boolean(
         needsAssignment &&
-        area === 'admin' &&
+        canAssignOfficial &&
         module?.canAssignOfficial &&
         !module.isPublished,
     )

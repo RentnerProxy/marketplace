@@ -6,7 +6,8 @@ import type {
 
 export type DeveloperSubmissionsProps = {
     userId: string
-    area?: 'user' | 'admin'
+    canAssignOfficial?: boolean
+    showOfficialProof?: boolean
 }
 
 export type SubmissionMode = 'developer' | 'review'

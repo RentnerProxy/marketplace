@@ -118,8 +118,10 @@ vi.mock('@/features/Marketplace/middleware.ts', () => handlers)
 const { useDeveloperSubmissionsLogic } =
     await import('@/features/Marketplace/Hooks/useDeveloperSubmissionsLogic.ts')
 
-function render(area: 'user' | 'admin' = 'user') {
-    return renderHook(() => useDeveloperSubmissionsLogic('dev-1', area))
+function render(canAssignOfficial = false) {
+    return renderHook(() =>
+        useDeveloperSubmissionsLogic('dev-1', canAssignOfficial),
+    )
 }
 
 function setResult(query: string, data: unknown) {
@@ -130,8 +132,8 @@ function setResult(query: string, data: unknown) {
 
 const submitEvent = { preventDefault() {} } as never
 
-async function submit(area: 'user' | 'admin' = 'user') {
-    render(area).handler.submitCandidate(submitEvent)
+async function submit(canAssignOfficial = false) {
+    render(canAssignOfficial).handler.submitCandidate(submitEvent)
     await Promise.all(pending.splice(0))
 }
 
@@ -259,7 +261,7 @@ describe('first release submission logic', () => {
         )
     })
 
-    it('disables published apps and requires explicit official marking on the admin page', async () => {
+    it('disables published apps and requires authorized explicit official marking', async () => {
         checkRelease({ ...monitor, isPublished: true })
         expect(render().state.module?.isPublished).toBe(true)
         await submit()
@@ -275,11 +277,11 @@ describe('first release submission logic', () => {
         })
         expect(render().state.canAssign).toBe(false)
         expect(render().state.canSubmit).toBe(false)
-        expect(render('admin').state.canAssign).toBe(true)
-        expect(render('admin').state.canSubmit).toBe(false)
-        render('admin').setter.setOfficial(true)
-        expect(render('admin').state.canSubmit).toBe(true)
-        await submit('admin')
+        expect(render(true).state.canAssign).toBe(true)
+        expect(render(true).state.canSubmit).toBe(false)
+        render(true).setter.setOfficial(true)
+        expect(render(true).state.canSubmit).toBe(true)
+        await submit(true)
         expect(handlers.createSubmissionHandler).toHaveBeenCalledWith({
             data: expect.objectContaining({ official: true }),
         })
@@ -292,18 +294,18 @@ describe('first release submission logic', () => {
             canAssignOfficial: true,
         }
         checkRelease(officialModule)
-        render('admin').setter.setOfficial(true)
+        render(true).setter.setOfficial(true)
         handlers.createSubmissionHandler.mockRejectedValueOnce(
             new Error('error'),
         )
-        await submit('admin')
+        await submit(true)
 
         checkRelease({
             ...officialModule,
             officialAssigned: true,
             canAssignOfficial: false,
         })
-        await submit('admin')
+        await submit(true)
         const [firstRequest, retryRequest] =
             handlers.createSubmissionHandler.mock.calls
         expect(firstRequest?.[0]).toMatchObject({
@@ -319,8 +321,8 @@ describe('first release submission logic', () => {
 
     it('refreshes active previews and discards inactive previews after an assignment changes', async () => {
         checkRelease(null)
-        render('admin').handler.handlePathChange(monitor.path)
-        render('admin')
+        render(true).handler.handlePathChange(monitor.path)
+        render(true)
         setResult('module', {
             commit,
             module: {
@@ -329,7 +331,7 @@ describe('first release submission logic', () => {
                 canManageOfficialAssignment: true,
             },
         })
-        const { state, handler } = render('admin')
+        const { state, handler } = render(true)
         expect(state.canSubmit).toBe(false)
         await handler.handleAssignmentChange()
         const queryKey = queries.get('release')?.queryKey.slice(0, -1)
@@ -342,7 +344,7 @@ describe('first release submission logic', () => {
             type: 'active',
         })
         expect(refetch).not.toHaveBeenCalled()
-        expect(render('admin').state.modulePath).toBe(monitor.path)
+        expect(render(true).state.modulePath).toBe(monitor.path)
     })
 
     it('clears a module selection when a refreshed release points to a different commit', () => {

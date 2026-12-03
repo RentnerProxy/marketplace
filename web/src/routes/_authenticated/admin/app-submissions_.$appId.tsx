@@ -1,24 +1,15 @@
-import { createFileRoute, notFound } from '@tanstack/react-router'
-import StoreEditorPage from '@/features/AppStore/Editor/index.tsx'
+import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import { storeAppInputSchema } from '@/features/AppStore/validation.ts'
-import { requireConfiguredPermissionRouteFromQueryClient } from '@/lib/Routes/routeGuards.ts'
-import { RouteErrorComponent } from '@/shared/RouteErrorComponent/RouteErrorComponent.tsx'
 
 export const Route = createFileRoute(
     '/_authenticated/admin/app-submissions_/$appId',
 )({
-    beforeLoad: async function ({ context, params }) {
-        await requireConfiguredPermissionRouteFromQueryClient(
-            context.queryClient,
-            '/admin/app-submissions',
-        )
+    beforeLoad: function ({ params }) {
         if (!storeAppInputSchema.safeParse(params).success) throw notFound()
+        throw redirect({
+            to: '/user/app-submissions/$appId',
+            params: { appId: params.appId },
+            replace: true,
+        })
     },
-    component: StoreEditorRoute,
-    errorComponent: RouteErrorComponent,
 })
-
-function StoreEditorRoute() {
-    const { appId } = Route.useParams()
-    return <StoreEditorPage appId={appId} returnTo="/admin/app-submissions" />
-}

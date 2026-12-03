@@ -13,7 +13,7 @@ export default function AdminDashboard() {
     return (
         <div className="@container/dashboard grid min-w-0 gap-4">
             {state.canSubmitApps && (
-                <Link to="/admin/app-submissions" className="comic-btn w-fit">
+                <Link to="/user/app-submissions" className="comic-btn w-fit">
                     <PackagePlus aria-hidden="true" className="h-4 w-4" />
                     {t('submissions.title')}
                 </Link>

@@ -227,6 +227,11 @@ test('shows the ownership challenge and waits for an explicit repository check',
     expect(html).toContain('submissions.steps.versionLocked')
     expect(html).not.toContain('submissions.commit')
     expect(html).not.toContain('submissions.firstRelease.officialProof')
+    const staffHtml = render(
+        client,
+        <DeveloperSubmissions userId={userId} showOfficialProof />,
+    )
+    expect(staffHtml).toContain('submissions.firstRelease.officialProof')
     expect(html).not.toContain('submissions.firstRelease.release')
     expect(html).toContain('submissions.steps.proofTitle')
     expect(html).not.toContain('submissions.releaseNotifications.copy')
