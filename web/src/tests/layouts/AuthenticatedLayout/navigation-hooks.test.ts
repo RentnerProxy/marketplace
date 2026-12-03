@@ -71,15 +71,21 @@ it.each([
     },
     {
         path: '/user/catalog',
-        groupKey: null,
+        groupKey: 'nav.user',
         title: 'catalog.title',
         description: 'catalog.description',
     },
     {
         path: '/user/app-submissions/rentner.weather',
-        groupKey: null,
+        groupKey: 'nav.user',
         title: 'submissions.title',
         description: 'submissions.description',
+    },
+    {
+        path: '/people',
+        groupKey: 'nav.user',
+        title: 'social.title',
+        description: 'social.description',
     },
     {
         path: '/missing',

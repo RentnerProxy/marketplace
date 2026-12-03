@@ -41,17 +41,32 @@ const nestedNavigation: Array<AuthenticatedNavItem> = [
 describe('Sidebar-Navigation', function () {
     it('shows submission and staff review routes to their respective accounts', () => {
         expect(
-            getVisibleNavigationItems(NAVBAR_ITEMS, [], true).map(
-                ({ to }) => to,
+            getVisibleNavigationItems(
+                NAVBAR_ITEMS,
+                [PERMISSIONS.USER_DASHBOARD],
+                true,
             ),
-        ).toEqual(['/user/app-submissions', '/people'])
+        ).toMatchObject([
+            {
+                labelKey: 'nav.user',
+                children: [
+                    { to: '/user/catalog' },
+                    { to: '/user/app-submissions' },
+                    { to: '/people' },
+                ],
+            },
+        ])
         expect(
             getVisibleNavigationItems(NAVBAR_ITEMS, [
                 PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
+                PERMISSIONS.USER_DASHBOARD,
             ]),
         ).toMatchObject([
             { labelKey: 'nav.staff', children: [{ to: '/admin/app-reviews' }] },
-            { labelKey: 'nav.people', to: '/people' },
+            {
+                labelKey: 'nav.user',
+                children: [{ to: '/user/catalog' }, { to: '/people' }],
+            },
         ])
     })
 
@@ -65,7 +80,7 @@ describe('Sidebar-Navigation', function () {
         ])
         expect(delegated).toMatchObject([
             { labelKey: 'nav.staff', children: [{ to: '/admin/users' }] },
-            { labelKey: 'nav.people', to: '/people' },
+            { labelKey: 'nav.user', children: [{ to: '/people' }] },
         ])
         expect(
             owner
@@ -75,10 +90,7 @@ describe('Sidebar-Navigation', function () {
         expect(
             owner.find((item) => item.labelKey === 'nav.admin'),
         ).toMatchObject({
-            children: [
-                { to: '/admin/app-submissions' },
-                { to: '/admin/permissions' },
-            ],
+            children: [{ to: '/admin/permissions' }],
         })
     })
 
@@ -105,7 +117,6 @@ describe('Sidebar-Navigation', function () {
                 labelKey: 'nav.admin',
                 children: [
                     { to: '/admin/dashboard' },
-                    { to: '/admin/app-submissions' },
                     { to: '/admin/system-settings' },
                     { to: '/admin/permissions' },
                     { to: '/admin/audit-logs' },
@@ -121,9 +132,14 @@ describe('Sidebar-Navigation', function () {
                     { to: '/admin/app-reviews' },
                 ],
             },
-            { to: '/user/catalog' },
-            { to: '/user/app-submissions' },
-            { to: '/people' },
+            {
+                labelKey: 'nav.user',
+                children: [
+                    { to: '/user/catalog' },
+                    { to: '/user/app-submissions' },
+                    { to: '/people' },
+                ],
+            },
         ])
     })
 })

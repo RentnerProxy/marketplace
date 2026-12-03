@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { DASHBOARD_HEALTH } from '@/config/health.config.ts'
-import { PERMISSIONS } from '@/config/permissions.config.ts'
-import { hasPermission } from '@/lib/Permissions/permissions.ts'
 import { authenticatedSessionQueryOptions } from '@/lib/Queries/appQueries.ts'
 import { getDashboardHealthHandler } from '../middleware.ts'
 import type {
@@ -67,10 +65,7 @@ export default function useDashboardLogic(): DashboardLogicReturn {
 
     return {
         state: {
-            canSubmitApps: hasPermission(
-                session?.permissions,
-                PERMISSIONS.ADMIN_SUPER_USER,
-            ),
+            canSubmitApps: session?.canSubmitMarketplaceApps ?? false,
             groups: serviceGroups,
             selectedService,
             services: services ?? {

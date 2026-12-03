@@ -6,6 +6,10 @@ import type {
     DatabaseReader,
     DatabaseTransaction,
 } from '@/lib/Database/Types/database.types.ts'
+import {
+    canAssignMarketplaceNamespace,
+    canSubmitMarketplaceApps,
+} from '@/lib/Marketplace/accountAccess.ts'
 import { hasPermission } from '@/lib/Permissions/permissions.ts'
 import { getUserPermissionKeys } from '@/lib/Permissions/userPermissions.ts'
 import {
@@ -15,22 +19,6 @@ import {
 import { requireAuthenticatedFeatureAccessService } from '@/server/Auth/authorization.service.ts'
 
 type MarketplaceAction = 'submit' | 'rate' | 'review' | 'assignNamespace'
-
-function canSubmit(
-    account: Pick<typeof users.$inferSelect, 'accountType' | 'emailVerifiedAt'>,
-    permissionKeys: Array<string>,
-) {
-    return account.accountType === 'public'
-        ? Boolean(account.emailVerifiedAt)
-        : hasPermission(permissionKeys, PERMISSIONS.ADMIN_SUPER_USER)
-}
-
-function canAssignNamespace(permissionKeys: Array<string>) {
-    return (
-        hasPermission(permissionKeys, PERMISSIONS.ADMIN_SUPER_USER) &&
-        hasPermission(permissionKeys, PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE)
-    )
-}
 
 export async function requireMarketplaceAccountAccessService(
     action: MarketplaceAction,
@@ -42,17 +30,20 @@ export async function requireMarketplaceAccountAccessService(
 
     const allowed =
         action === 'submit'
-            ? canSubmit(sessionUser, permissionKeys)
+            ? canSubmitMarketplaceApps(sessionUser, permissionKeys)
             : action === 'rate'
               ? sessionUser.accountType === 'public' &&
                 sessionUser.emailVerifiedAt
-              : sessionUser.accountType === 'staff' &&
-                (action === 'assignNamespace'
-                    ? canAssignNamespace(permissionKeys)
-                    : hasPermission(
-                          permissionKeys,
-                          PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
-                      ))
+              : action === 'assignNamespace'
+                ? canAssignMarketplaceNamespace(
+                      sessionUser.accountType,
+                      permissionKeys,
+                  )
+                : sessionUser.accountType === 'staff' &&
+                  hasPermission(
+                      permissionKeys,
+                      PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
+                  )
     if (!allowed) throw new PermissionDeniedError()
 
     return { userId: sessionUser.id }
@@ -70,7 +61,8 @@ export async function requireMarketplaceSubmissionMutationService(
         account.accountType === 'staff'
             ? await getUserPermissionKeys(userId, tx)
             : []
-    if (!canSubmit(account, permissions)) throw new PermissionDeniedError()
+    if (!canSubmitMarketplaceApps(account, permissions))
+        throw new PermissionDeniedError()
 }
 
 export async function canAssignOfficialAppService(
@@ -80,7 +72,10 @@ export async function canAssignOfficialAppService(
     const account = await readActiveMarketplaceAccount(reader, userId)
     return (
         account?.accountType === 'staff' &&
-        canAssignNamespace(await getUserPermissionKeys(userId, reader))
+        canAssignMarketplaceNamespace(
+            account.accountType,
+            await getUserPermissionKeys(userId, reader),
+        )
     )
 }
 

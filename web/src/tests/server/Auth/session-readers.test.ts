@@ -8,6 +8,7 @@ import {
 import { validateSessionService } from '@/server/Auth/validate.service.ts'
 import { createTokenHash } from '@/lib/Auth/tokens.ts'
 import { sessionConfig, SESSION_COOKIE_NAME } from '@/config/session.config.ts'
+import { PERMISSIONS } from '@/config/permissions.config.ts'
 
 const STARTED_AT = Date.parse('2026-09-06T02:00:00.000Z')
 const entropy = Buffer.alloc(32, 7).toString('base64url')
@@ -39,7 +40,7 @@ const state = {
         username: 'synthetic',
         email: 'synthetic@example.test',
         accountType: 'public',
-        emailVerifiedAt: new Date(STARTED_AT - 60_000),
+        emailVerifiedAt: new Date(STARTED_AT - 60_000) as Date | null,
         passwordHash: 'must-not-be-exposed',
         isActive: true,
         isDeleted: false,
@@ -169,6 +170,8 @@ beforeEach(async () => {
     state.expiresAt = new Date(STARTED_AT + sessionConfig.idleDurationMs)
     state.user.isActive = true
     state.user.isDeleted = false
+    state.user.accountType = 'public'
+    state.user.emailVerifiedAt = new Date(STARTED_AT - 60_000)
     state.permissions = ['user.synthetic']
     state.beforeRead = null
     state.beforePermissions = null
@@ -336,6 +339,32 @@ describe('read-only public session validation', () => {
         expect(serialized).not.toContain(state.user.passwordHash)
         expect(result.user).not.toHaveProperty('emailVerifiedAt')
     })
+
+    it.each([
+        ['public', true, [], true],
+        ['public', false, [PERMISSIONS.ADMIN_SUPER_USER], false],
+        ['staff', true, [PERMISSIONS.ADMIN_MARKETPLACE_REVIEW], false],
+        ['staff', false, [PERMISSIONS.ADMIN_SUPER_USER], true],
+    ] as const)(
+        'reports submission eligibility for a %s account with verified email %s and permissions %j',
+        async (
+            accountType,
+            verifiedEmail,
+            permissions,
+            canSubmitMarketplaceApps,
+        ) => {
+            state.user.accountType = accountType
+            state.user.emailVerifiedAt = verifiedEmail
+                ? new Date(STARTED_AT - 60_000)
+                : null
+            state.permissions = [...permissions]
+
+            expect(await validateSessionService()).toMatchObject({
+                user: { accountType },
+                canSubmitMarketplaceApps,
+            })
+        },
+    )
 
     it('caps the displayed idle deadline at the absolute deadline', async () => {
         const absolute = state.issuedAtMs + sessionConfig.absoluteDurationMs

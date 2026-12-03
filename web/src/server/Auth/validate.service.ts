@@ -4,6 +4,7 @@ import { db } from '@/db'
 import { sessions, user_profiles, user_settings, users } from '@/db/schema.ts'
 import { SESSION_COOKIE_NAME } from '@/config/session.config.ts'
 import { PERMISSIONS } from '@/config/permissions.config.ts'
+import { canSubmitMarketplaceApps } from '@/lib/Marketplace/accountAccess.ts'
 import { hasPermission } from '@/lib/Permissions/permissions.ts'
 import { getUserPermissionKeys } from '@/lib/Permissions/userPermissions.ts'
 import { getSessionTokenCandidateService } from './session-token.service.ts'
@@ -97,8 +98,10 @@ export async function validateSessionService() {
 
     return {
         user: safeUser,
-        canSubmitMarketplaceApps:
-            sessionUser.accountType === 'public' && Boolean(emailVerifiedAt),
+        canSubmitMarketplaceApps: canSubmitMarketplaceApps(
+            { accountType: sessionUser.accountType, emailVerifiedAt },
+            userPermissionKeys,
+        ),
         expiresAt: new Date(expiresAtMs).toISOString(),
         absoluteExpiresAt: candidate.absoluteExpiresAt.toISOString(),
         permissions: userPermissionKeys,
