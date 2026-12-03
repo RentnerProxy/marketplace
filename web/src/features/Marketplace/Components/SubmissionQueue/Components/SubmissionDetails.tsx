@@ -11,6 +11,7 @@ import type {
     SubmissionDetailsProps,
 } from '../../../Types/components.types.ts'
 import { SubmissionEvidence } from '../../SubmissionEvidence.tsx'
+import OfficialApps from '../../../OfficialApps.tsx'
 import SubmissionStatusBadge from './SubmissionStatusBadge.tsx'
 
 function CandidateDetails({
@@ -130,6 +131,7 @@ function CandidateDetails({
 export function SubmissionDetails({
     mode,
     userId,
+    canAssignOfficial,
     submission,
     onClose,
 }: SubmissionDetailsProps) {
@@ -138,6 +140,7 @@ export function SubmissionDetails({
         mode,
         userId,
         submission.id,
+        canAssignOfficial,
     )
     const formId = useId()
     const detail = state.detail
@@ -221,6 +224,9 @@ export function SubmissionDetails({
                         detail={detail}
                         language={state.language}
                     />
+                )}
+                {state.officialAppId && (
+                    <OfficialApps appId={state.officialAppId} userId={userId} />
                 )}
                 {state.autoUpdatesError && (
                     <p role="alert">{t('submissions.autoUpdates.loadError')}</p>

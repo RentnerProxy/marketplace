@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router'
+import { PackagePlus } from 'lucide-react'
 import ServiceGroup from './Components/ServiceGroup.tsx'
 import useTranslationStore from '@/language/useTranslationStore.ts'
 import ServiceConsole from './Components/ServiceConsole/index.tsx'
@@ -10,6 +12,12 @@ export default function AdminDashboard() {
 
     return (
         <div className="@container/dashboard grid min-w-0 gap-4">
+            {state.canSubmitApps && (
+                <Link to="/admin/app-submissions" className="comic-btn w-fit">
+                    <PackagePlus aria-hidden="true" className="h-4 w-4" />
+                    {t('submissions.title')}
+                </Link>
+            )}
             <section
                 aria-labelledby="dashboard-service-status"
                 className="marketplace-content-panel grid gap-6 rounded-[1.25rem] border border-border-dark bg-surface-dark p-[clamp(1.25rem,4vw,2rem)]"

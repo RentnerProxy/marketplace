@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { DASHBOARD_HEALTH } from '@/config/health.config.ts'
+import { PERMISSIONS } from '@/config/permissions.config.ts'
+import { hasPermission } from '@/lib/Permissions/permissions.ts'
+import { authenticatedSessionQueryOptions } from '@/lib/Queries/appQueries.ts'
 import { getDashboardHealthHandler } from '../middleware.ts'
 import type {
     DashboardServiceHealth,
@@ -44,6 +47,7 @@ export default function useDashboardLogic(): DashboardLogicReturn {
         gcTime: 0,
         retry: false,
     })
+    const { data: session } = useQuery(authenticatedSessionQueryOptions())
 
     const isUnavailable =
         healthQuery.isError || healthQuery.fetchStatus === 'paused'
@@ -63,6 +67,10 @@ export default function useDashboardLogic(): DashboardLogicReturn {
 
     return {
         state: {
+            canSubmitApps: hasPermission(
+                session?.permissions,
+                PERMISSIONS.ADMIN_SUPER_USER,
+            ),
             groups: serviceGroups,
             selectedService,
             services: services ?? {

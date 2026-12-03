@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi } from 'bun:test'
+import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { PERMISSIONS } from '@/config/permissions.config.ts'
 import {
     query,
     render,
@@ -8,6 +10,10 @@ import {
 
 vi.mock('@/features/Admin/Dashboard/middleware.ts', () => ({
     getDashboardHealthHandler: vi.fn(),
+}))
+vi.mock('@tanstack/react-router', () => ({
+    Link: ({ to, children }: { to: string; children: ReactNode }) =>
+        createElement('a', { href: to }, children),
 }))
 import AdminDashboard from '@/features/Admin/Dashboard/index.tsx'
 
@@ -76,3 +82,20 @@ it('replaces all stale status cards with unavailable indicators when the refresh
     expect(html.match(/admin.dashboard.status.unknown/g)).toHaveLength(6)
     expect(html).not.toContain('admin.dashboard.status.running')
 })
+
+it.each([
+    [[PERMISSIONS.ADMIN_DASHBOARD], false],
+    [[PERMISSIONS.ADMIN_DASHBOARD, PERMISSIONS.ADMIN_SUPER_USER], true],
+] as const)(
+    'shows the submission link for the allowed dashboard permissions %j',
+    (permissions, isVisible) => {
+        query.mockImplementation((options) =>
+            (options as { queryKey: ReadonlyArray<string> }).queryKey[0] ===
+            'session'
+                ? { data: { permissions } }
+                : {},
+        )
+        const html = renderToStaticMarkup(render(AdminDashboard))
+        expect(html.includes('href="/admin/app-submissions"')).toBe(isVisible)
+    },
+)

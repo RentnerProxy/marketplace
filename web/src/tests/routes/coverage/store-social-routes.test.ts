@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PROJECT_CONFIG } from '@/config/app.config.ts'
+import { PERMISSIONS } from '@/config/permissions.config.ts'
 
 type Loaded = Record<string, string> | undefined
 type RouteArgs = {
@@ -41,8 +42,12 @@ const client = {
     ),
 }
 const authenticate = mock(
-    async (): Promise<{ user: { id: string } | null }> => ({
+    async (): Promise<{
+        user: { id: string } | null
+        permissions: string[]
+    }> => ({
         user: { id: 'reviewer-1' },
+        permissions: [PERMISSIONS.ADMIN_MARKETPLACE_REVIEW],
     }),
 )
 const bannerResponse = new Response('banner')
@@ -153,7 +158,10 @@ function render(component: (() => ReactNode) | undefined) {
 
 beforeEach(() => {
     client.ensureQueryData.mockReset().mockResolvedValue(null)
-    authenticate.mockReset().mockResolvedValue({ user: { id: 'reviewer-1' } })
+    authenticate.mockReset().mockResolvedValue({
+        user: { id: 'reviewer-1' },
+        permissions: [PERMISSIONS.ADMIN_MARKETPLACE_REVIEW],
+    })
     serveBanner.mockClear()
     loaderData = {}
     routeParams = {}
@@ -297,14 +305,29 @@ describe('app review route', () => {
         const options = route('/_authenticated/admin/app-reviews')
         await expect(options.beforeLoad!(args({}))).resolves.toEqual({
             actorId: 'reviewer-1',
+            canAssignOfficial: false,
         })
         routeContext = { actorId: 'reviewer-1' }
         expect(render(options.component)).toContain('Queue review reviewer-1')
         expect(options.errorComponent).toBe(RouteErrorComponent)
     })
 
+    it('exposes assignment controls to an administrator with the namespace permission', async () => {
+        authenticate.mockResolvedValue({
+            user: { id: 'admin-1' },
+            permissions: [
+                PERMISSIONS.ADMIN_SUPER_USER,
+                PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
+                PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE,
+            ],
+        })
+        await expect(
+            route('/_authenticated/admin/app-reviews').beforeLoad!(args({})),
+        ).resolves.toEqual({ actorId: 'admin-1', canAssignOfficial: true })
+    })
+
     it('sends visitors without a user back to the login', async () => {
-        authenticate.mockResolvedValue({ user: null })
+        authenticate.mockResolvedValue({ user: null, permissions: [] })
         await expect(
             route('/_authenticated/admin/app-reviews').beforeLoad!(args({})),
         ).rejects.toMatchObject({ to: '/login' })

@@ -11,13 +11,17 @@ import {
     stopSubmissionService,
 } from '@/server/Marketplace/Submissions/decision.service.ts'
 import {
+    getFirstReleaseChoicesService,
+    getFirstReleasePreviewService,
+    submitFirstReleaseService,
+} from '@/server/Marketplace/Submissions/first-release-submission.service.ts'
+import {
     changeOfficialAppService,
     listOfficialAppsService,
 } from '@/server/Marketplace/Submissions/namespace.service.ts'
 import {
     createRepositoryClaimService,
     listRepositoryClaimsService,
-    submitCandidateService,
 } from '@/server/Marketplace/Submissions/submit.service.ts'
 import { submissionDetailService } from '@/server/Marketplace/Submissions/submission-detail.service.ts'
 import { listSubmissionsService } from '@/server/Marketplace/Submissions/submission-store.service.ts'
@@ -28,11 +32,13 @@ import {
     claimInput,
     decisionInput,
     detailInput,
+    firstReleaseChoicesInput,
+    firstReleaseSourceInput,
+    firstReleaseSubmissionInput,
     listInput,
     officialAppInput,
     setAppAutoUpdatesInput,
     stopInput,
-    submitInput,
 } from './validation.ts'
 
 async function mutationAccess(
@@ -41,15 +47,19 @@ async function mutationAccess(
 ) {
     assertSameOriginRequest(getRequest())
     const actor = await requireMarketplaceAccountAccessService(action)
+    await limitSubmissionRequest(scope, actor.userId)
+    return actor.userId
+}
+
+async function limitSubmissionRequest(scope: string, userId: string) {
     await enforceRateLimit({
         ...(scope === 'submit'
             ? RATE_LIMITS.marketplaceSubmission
             : RATE_LIMITS.marketplaceMutation),
         scope: 'marketplace-' + scope,
-        identifiers: [actor.userId],
+        identifiers: [userId],
         includeClientIp: false,
     })
-    return actor.userId
 }
 
 export const getRepositoryClaimsHandler = createServerFn({
@@ -66,11 +76,29 @@ export const requestRepositoryClaimHandler = createServerFn({ method: 'POST' })
         return createRepositoryClaimService(data.repository, actor)
     })
 
+export const getFirstReleaseChoicesHandler = createServerFn({ method: 'GET' })
+    .validator((value: unknown) => firstReleaseChoicesInput.parse(value))
+    .handler(async ({ data }) => {
+        const { userId } =
+            await requireMarketplaceAccountAccessService('submit')
+        await limitSubmissionRequest('first-release-options', userId)
+        return getFirstReleaseChoicesService(data.claimId, userId)
+    })
+
+export const getFirstReleaseSourceHandler = createServerFn({ method: 'GET' })
+    .validator((value: unknown) => firstReleaseSourceInput.parse(value))
+    .handler(async ({ data }) => {
+        const { userId } =
+            await requireMarketplaceAccountAccessService('submit')
+        await limitSubmissionRequest('first-release-source', userId)
+        return getFirstReleasePreviewService(data, userId)
+    })
+
 export const createSubmissionHandler = createServerFn({ method: 'POST' })
-    .validator((value: unknown) => submitInput.parse(value))
+    .validator((value: unknown) => firstReleaseSubmissionInput.parse(value))
     .handler(async ({ data }) => {
         const actor = await mutationAccess('submit', 'submit')
-        return submitCandidateService(data, actor)
+        return submitFirstReleaseService(data, actor)
     })
 
 export const getDeveloperSubmissionsHandler = createServerFn({ method: 'GET' })

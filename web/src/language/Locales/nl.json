@@ -7,6 +7,21 @@
             "location": "Nadat Marketplace je eerste versie heeft beoordeeld en gepubliceerd, vind je de registratie-ID van de repository hieronder bij de details van de momenteel gepubliceerde versie.",
             "copyFailed": "De ID kon niet worden gekopieerd. Selecteer en kopieer de weergegeven waarde."
         },
+        "firstRelease": {
+            "check": "Repository controleren",
+            "refresh": "Releases vernieuwen",
+            "proofMissing": "Het eigendomsbewijs kon niet worden gecontroleerd. Controleer het bestand op de standaardbranch en probeer het opnieuw.",
+            "noReleases": "Publiceer een stabiele GitHub-release met een tag zoals v1.0.0 en vernieuw de lijst.",
+            "release": "GitHub-release",
+            "assignOfficial": "Deze officiële app-ID aan deze repository toewijzen",
+            "assignmentRequired": "Een beheerder met toegang tot de naamruimte moet deze officiële app-ID aan de repository toewijzen.",
+            "officialAssignment": "Toewijzing van officiële app",
+            "assignedProof": "Bewijs-ID van toegewezen repository · {{id}}",
+            "replacementProof": "Bewijs-ID van nieuwe repository",
+            "changeAssignment": "Toewijzing wijzigen",
+            "officialProof": "Bewijs-ID van repository voor een nieuwe toewijzing · {{id}}",
+            "workflowHint": "Na publicatie van de eerste release in Marketplace kan je GitHub Actions-workflow Marketplace op de hoogte stellen van volgende releases."
+        },
         "title": "Apps indienen",
         "autoUpdates": {
             "title": "Automatische updates",
@@ -18,17 +33,25 @@
         },
         "feedback": {
             "autoUpdatesPaused": "Automatische updates zijn voor deze app gepauzeerd.",
-            "autoUpdatesResumed": "Automatische updates zijn voor deze app hervat."
+            "autoUpdatesResumed": "Automatische updates zijn voor deze app hervat.",
+            "releaseUnavailable": "Deze GitHub-release is niet beschikbaar. Vernieuw de lijst en kies een gepubliceerde, stabiele release.",
+            "releaseMetadataUnavailable": "Marketplace heeft voor deze release geen geldige app.json-metagegevens gevonden. Controleer het app-manifest en de versie en vernieuw de lijst.",
+            "releaseChanged": "De release is gewijzigd. Vernieuw de lijst en controleer de app-gegevens voordat je de release opnieuw indient.",
+            "initialReleasePublished": "Deze app is al gepubliceerd. Gebruik releasemeldingen om updates te sturen.",
+            "invalidInput": "Controleer je selectie of het repositoryadres en probeer het opnieuw."
         },
         "steps": {
             "proofTitle": "Repository aantonen",
             "proofDescription": "Vraag een eigendomsbewijs aan en zet de waarde in de repository. Daarna kun je vanuit deze repository indienen.",
-            "versionTitle": "Versie indienen",
-            "versionDescription": "Naam, samenvatting en licentie moeten exact overeenkomen met de app.json in de opgegeven commit. Bij het indienen controleren we of het eigendomsbewijs in de repository staat.",
-            "versionLocked": "Vraag eerst een eigendomsbewijs aan en kies de repository.",
+            "versionTitle": "Eerste release indienen",
+            "versionDescription": "Kies een GitHub-release en een app-module. Marketplace leest de metagegevens uit app.json en stuurt de eerste versie ter beoordeling.",
+            "versionLocked": "Voeg het eigendomsbewijs toe en controleer je repository om releases te vinden.",
             "storeTitle": "Storevermelding vormgeven",
             "storeDescription": "Wijzig logo, screenshots en lange beschrijving op elk moment – ook tijdens de controle en zonder nieuwe versie."
-        }
+        },
+        "description": "Dien je eerste versie in vanuit een GitHub-release en volg de beoordeling.",
+        "noAssignment": "Geen repository toegewezen",
+        "removeAssignment": "Toewijzing verwijderen"
     },
     "common": {
         "active": "Actief",

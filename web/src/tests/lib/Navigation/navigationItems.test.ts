@@ -75,7 +75,10 @@ describe('Sidebar-Navigation', function () {
         expect(
             owner.find((item) => item.labelKey === 'nav.admin'),
         ).toMatchObject({
-            children: [{ to: '/admin/permissions' }],
+            children: [
+                { to: '/admin/app-submissions' },
+                { to: '/admin/permissions' },
+            ],
         })
     })
 
@@ -102,11 +105,11 @@ describe('Sidebar-Navigation', function () {
                 labelKey: 'nav.admin',
                 children: [
                     { to: '/admin/dashboard' },
+                    { to: '/admin/app-submissions' },
                     { to: '/admin/system-settings' },
                     { to: '/admin/permissions' },
                     { to: '/admin/audit-logs' },
                     { to: '/admin/backups' },
-                    { to: '/admin/app-namespaces' },
                 ],
             },
             {

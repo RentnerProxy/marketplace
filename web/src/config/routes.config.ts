@@ -21,6 +21,6 @@ export const ROUTE_PERMISSIONS = {
     '/user/catalog': PERMISSIONS.USER_DASHBOARD,
     '/admin/audit-logs': PERMISSIONS.ADMIN_AUDIT_LOGS,
     '/admin/backups': PERMISSIONS.ADMIN_BACKUPS,
+    '/admin/app-submissions': PERMISSIONS.ADMIN_SUPER_USER,
     '/admin/app-reviews': PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
-    '/admin/app-namespaces': PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE,
 }
