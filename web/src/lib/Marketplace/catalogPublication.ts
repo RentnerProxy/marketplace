@@ -9,6 +9,10 @@ import {
     sha256,
     timestamp,
 } from '@rentnerproxy/app-contracts/schemas'
+import {
+    catalogWithdrawalQueueLimit,
+    catalogWithdrawalRequest,
+} from './catalogWithdrawal.ts'
 
 export type CatalogRevocation = z.output<typeof revocation>
 
@@ -36,6 +40,10 @@ const priorRun = z.strictObject({ runId: githubId, attempt: positiveInteger })
 export const catalogPublicationRequest = z.discriminatedUnion('operation', [
     z.strictObject({ operation: z.literal('queue') }),
     z.strictObject({ operation: z.literal('get'), ...publicationIdentity }),
+    catalogWithdrawalRequest.extend({
+        operation: z.literal('confirmWithdrawal'),
+        catalogRevision: positiveInteger,
+    }),
     z.strictObject({
         operation: z.literal('defer'),
         ...publicationIdentity,
@@ -100,6 +108,10 @@ export const catalogPublicationQueue = z.strictObject({
             }),
         )
         .max(catalogPublicationQueueLimit),
+    withdrawals: z
+        .array(catalogWithdrawalRequest)
+        .max(catalogWithdrawalQueueLimit)
+        .optional(),
 })
 
 export const publicationHandoff = z.strictObject({
@@ -118,6 +130,7 @@ export const catalogPublicationWork = publicationHandoff.extend({
     run: publicationRun.nullable(),
     publication: publication.nullable(),
     revocation: revocation.nullable(),
+    stoppedByAppWithdrawal: z.literal(true).optional(),
 })
 
 export const catalogPublicationStatus = z.strictObject({ status: workStatus })

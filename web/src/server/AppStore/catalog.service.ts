@@ -1,7 +1,8 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '@/db'
 import {
     app_store_entries,
+    marketplaceAppWithdrawals,
     marketplaceSubmissions,
     user_profiles,
     users,
@@ -35,10 +36,18 @@ export async function getAppDetailService(
                 createdAt: marketplaceSubmissions.createdAt,
             })
             .from(marketplaceSubmissions)
+            .leftJoin(
+                marketplaceAppWithdrawals,
+                eq(
+                    marketplaceAppWithdrawals.appId,
+                    marketplaceSubmissions.appId,
+                ),
+            )
             .where(
                 and(
                     eq(marketplaceSubmissions.appId, input.appId),
                     eq(marketplaceSubmissions.status, 'published'),
+                    isNull(marketplaceAppWithdrawals.catalogRevision),
                 ),
             )
             .orderBy(desc(marketplaceSubmissions.createdAt))
@@ -117,7 +126,16 @@ export async function listPublishedAppsService(
                 visibleAccount,
             ),
         )
-        .where(eq(marketplaceSubmissions.status, 'published'))
+        .leftJoin(
+            marketplaceAppWithdrawals,
+            eq(marketplaceAppWithdrawals.appId, marketplaceSubmissions.appId),
+        )
+        .where(
+            and(
+                eq(marketplaceSubmissions.status, 'published'),
+                isNull(marketplaceAppWithdrawals.catalogRevision),
+            ),
+        )
         .orderBy(
             marketplaceSubmissions.appId,
             desc(marketplaceSubmissions.createdAt),

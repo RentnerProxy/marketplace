@@ -87,6 +87,14 @@
         "removeAssignment": "Zuordnung entfernen",
         "noAssignment": "Kein Repository zugeordnet",
         "actionFailed": "Aktion fehlgeschlagen",
+        "appWithdrawal": {
+            "action": "Aus dem Katalog zurückziehen",
+            "pending": "Rückzug ausstehend",
+            "withdrawn": "Aus dem Katalog zurückgezogen",
+            "question": "Alle Versionen von {{appId}} aus dem Katalog zurückziehen?",
+            "impact": "Sobald der Rückzug im signierten App-Katalog veröffentlicht ist, bietet der Katalog keine neuen Installationen oder Updates für diese App mehr an. Bestehende Installationen bleiben erhalten.",
+            "requesting": "Rückzug wird angefragt …"
+        },
         "autoUpdates": {
             "title": "Automatische Updates",
             "enabled": "Geeignete Versionen können automatisch veröffentlicht werden.",

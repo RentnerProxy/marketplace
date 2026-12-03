@@ -1,5 +1,15 @@
 import { isDeepStrictEqual } from 'node:util'
-import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
+import {
+    and,
+    eq,
+    inArray,
+    isNotNull,
+    isNull,
+    lte,
+    ne,
+    or,
+    sql,
+} from 'drizzle-orm'
 import { PERMISSIONS } from '@/config/permissions.config.ts'
 import { db } from '@/db'
 import { marketplaceSubmissions, users } from '@/db/schema.ts'
@@ -9,6 +19,7 @@ import {
     catalogPublicationQueueLimit,
     type CatalogRevocation,
 } from '@/lib/Marketplace/catalogPublication.ts'
+import { maintainerWithdrawalVersion } from '@/lib/Marketplace/catalogWithdrawal.ts'
 import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
 import { requireMutationPermissionService } from '@/server/Auth/transaction-authorization.service.ts'
 import {
@@ -39,10 +50,13 @@ import {
 import { InvalidCandidateError } from './candidate-run.service.ts'
 import { assertCurrentNamespace } from './namespace.service.ts'
 import {
+    appNotWithdrawn,
     auditedSubmissionWrite,
     changeSubmission,
+    readAppWithdrawal,
     readSubmission,
     storedSubmissionJson,
+    stoppedByAppWithdrawal,
     SubmissionConflictError,
     submissionEvent,
     type Submission,
@@ -120,6 +134,17 @@ async function validateHandoff(row: Submission) {
     }
 }
 
+async function assertAppPublicationAllowed(
+    row: Submission,
+    tx?: DatabaseTransaction,
+) {
+    if (
+        row.version === maintainerWithdrawalVersion ||
+        (await readAppWithdrawal(row.appId, tx))
+    )
+        throw new SubmissionConflictError()
+}
+
 async function isCurrentReviewer(tx: DatabaseTransaction, actorId: string) {
     try {
         await requireMutationPermissionService(
@@ -145,7 +170,12 @@ export async function listPendingPublicationsService() {
             approval: marketplaceSubmissions.approval,
         })
         .from(marketplaceSubmissions)
-        .where(eq(marketplaceSubmissions.status, 'approved'))
+        .where(
+            and(
+                eq(marketplaceSubmissions.status, 'approved'),
+                appNotWithdrawn(marketplaceSubmissions.appId),
+            ),
+        )
         .orderBy(marketplaceSubmissions.createdAt)
         .limit(20)
     return rows.flatMap(({ submissionId, approval }) =>
@@ -153,7 +183,9 @@ export async function listPendingPublicationsService() {
     )
 }
 
-export async function listCatalogPublicationWorkService() {
+export async function listCatalogPublicationWorkService(
+    includeAppWithdrawals = true,
+) {
     const { status, publicationRun, publication, createdAt, id, revision } =
         marketplaceSubmissions
     const rows = await db
@@ -169,7 +201,18 @@ export async function listCatalogPublicationWorkService() {
             run: publicationRun,
         })
         .from(marketplaceSubmissions)
-        .where(and(pendingPublicationWork(), publicationWorkIsDue(new Date())))
+        .where(
+            and(
+                pendingPublicationWork(),
+                publicationWorkIsDue(new Date()),
+                includeAppWithdrawals
+                    ? undefined
+                    : or(
+                          ne(status, 'withdrawn'),
+                          sql`not (${storedSubmissionJson(marketplaceSubmissions.history)} @> '[{"appWithdrawal":true}]'::jsonb)`,
+                      ),
+            ),
+        )
         .orderBy(
             sql`case when ${status} in ('revoked', 'withdrawn') then 0 when ${status} = 'publishing' then 1 else 2 end`,
             createdAt,
@@ -186,7 +229,10 @@ function pendingPublicationWork() {
         isNotNull(approval),
         sql`not (${storedSubmissionJson(history)} @> '[{"revocation":{}}]'::jsonb)`,
         or(
-            eq(status, 'approved'),
+            and(
+                eq(status, 'approved'),
+                appNotWithdrawn(marketplaceSubmissions.appId),
+            ),
             and(
                 inArray(status, ['publishing', 'withdrawn', 'revoked']),
                 isNotNull(publicationRun),
@@ -263,8 +309,10 @@ export async function authorizeDraftCleanupService(
 
 function revocationIntent(row: Submission): CatalogRevocation | null {
     if (row.status !== 'revoked' && row.status !== 'withdrawn') return null
+    if (stoppedByAppWithdrawal(row)) return null
     const stop = row.history.find(
-        ({ actorId, failure, status }) =>
+        ({ actorId, appWithdrawal, failure, status }) =>
+            !appWithdrawal &&
             (actorId || failure) &&
             (status === 'revoked' || status === 'withdrawn'),
     )
@@ -288,6 +336,7 @@ export async function getCatalogPublicationWorkService(
     const row = await readSubmission(input.submissionId)
     const handoff = requireApproval(row, input.approvalRevision)
     if (row.status === 'approved') {
+        await assertAppPublicationAllowed(row)
         await validateHandoff(row)
         const current = await readSubmission(row.id)
         if (current.revision !== row.revision)
@@ -302,6 +351,9 @@ export async function getCatalogPublicationWorkService(
         run: row.publicationRun,
         publication: row.publication,
         revocation: revocationIntent(row),
+        ...(stoppedByAppWithdrawal(row) && {
+            stoppedByAppWithdrawal: true as const,
+        }),
     }
 }
 
@@ -311,6 +363,7 @@ export async function getApprovedPublicationService(
     const row = await readSubmission(input.submissionId)
     if (row.status !== 'approved') throw new SubmissionConflictError()
     const handoff = requireApproval(row, input.approvalRevision)
+    await assertAppPublicationAllowed(row)
     await validateHandoff(row)
     const current = await readSubmission(row.id)
     if (current.revision !== row.revision) throw new SubmissionConflictError()
@@ -328,6 +381,7 @@ export async function authorizePublicationAttemptService(
     const row = await readSubmission(input.submissionId)
     const handoff = requireApproval(row, input.approvalRevision)
     const prior = authorizeClaim(row, run, input.previousRun)
+    await assertAppPublicationAllowed(row)
     if (prior) await assertTerminalCatalogPublisherRunService(prior)
     const { claim, token } = await validateHandoff(row)
     const pinned =
@@ -342,6 +396,7 @@ export async function authorizePublicationAttemptService(
             await lockAppAutoUpdates(tx, row.appId)
             const current = await readSubmission(row.id, undefined, tx)
             const currentPrior = authorizeClaim(current, run, input.previousRun)
+            await assertAppPublicationAllowed(current, tx)
             if (currentPrior && !isDeepStrictEqual(currentPrior, prior))
                 throw new SubmissionConflictError()
             requireApproval(current, input.approvalRevision)
@@ -613,9 +668,12 @@ export async function reconcilePublicationService(
         if (!['publishing', 'withdrawn', 'revoked'].includes(row.status)) {
             throw new SubmissionConflictError()
         }
-        // A late receipt can confirm already-signed bytes after withdrawal.
-        // Preserve it so the protected publisher can issue a signed revocation.
-        const status = row.status === 'publishing' ? 'published' : 'revoked'
+        // An app withdrawal marker covers every signed release. A version
+        // stopped separately still needs its own signed revocation.
+        const status =
+            row.status === 'publishing' || stoppedByAppWithdrawal(row)
+                ? 'published'
+                : 'revoked'
         const event = {
             ...submissionEvent(row.revision + 1, status, null),
             publicationRun: run,

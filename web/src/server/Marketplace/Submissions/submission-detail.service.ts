@@ -1,17 +1,30 @@
 import { currentPublishedSubmission } from './auto-update-settings.service.ts'
-import { readClaim, readSubmission } from './submission-store.service.ts'
+import {
+    readAppWithdrawal,
+    readClaim,
+    readSubmission,
+    stoppedByAppWithdrawal,
+} from './submission-store.service.ts'
 
 export async function submissionDetailService(
     id: string,
     submitterId?: string,
 ) {
     const row = await readSubmission(id, submitterId)
-    const [{ repository }, current] = await Promise.all([
-        readClaim(row.claimId),
+    const ownerPublication =
         submitterId && row.status === 'published' && row.publication
-            ? currentPublishedSubmission(row.appId)
-            : undefined,
+    const [{ repository }, current, withdrawal] = await Promise.all([
+        readClaim(row.claimId),
+        ownerPublication ? currentPublishedSubmission(row.appId) : undefined,
+        ownerPublication ? readAppWithdrawal(row.appId) : undefined,
     ])
+    let appWithdrawal: 'available' | 'pending' | 'withdrawn' | undefined
+    if (withdrawal?.claimId === row.claimId) {
+        appWithdrawal =
+            withdrawal.catalogRevision === null ? 'pending' : 'withdrawn'
+    } else if (!withdrawal && current?.claimId === row.claimId) {
+        appWithdrawal = 'available'
+    }
     return {
         id: row.id,
         repository,
@@ -36,10 +49,11 @@ export async function submissionDetailService(
             }),
         ),
         publication: row.publication,
-        registrationId:
-            current?.claimId === row.claimId ? row.claimId : undefined,
+        appWithdrawal,
+        registrationId: appWithdrawal === 'available' ? row.claimId : undefined,
         revocationPending:
             (row.status === 'withdrawn' || row.status === 'revoked') &&
+            !stoppedByAppWithdrawal(row) &&
             Boolean(row.publicationRun || row.publication) &&
             !row.history.some(({ revocation }) => revocation),
     }

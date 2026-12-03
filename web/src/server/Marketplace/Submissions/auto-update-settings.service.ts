@@ -12,7 +12,9 @@ import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts
 import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
 import { requireMutationPermissionService } from '@/server/Auth/transaction-authorization.service.ts'
 import {
+    appNotWithdrawn,
     auditedSubmissionWrite,
+    readAppWithdrawal,
     storedSubmissionJson,
     SubmissionConflictError,
 } from './submission-store.service.ts'
@@ -37,7 +39,7 @@ export function currentPublishedClaims(
             submissionId: submissions.id,
         })
         .from(submissions)
-        .where(published)
+        .where(and(published, appNotWithdrawn(submissions.appId)))
         .orderBy(submissions.appId, ...latestPublication)
         .as('marketplace_current_published_claims')
 }
@@ -76,7 +78,11 @@ export async function appAutoUpdatesPaused(
 }
 
 export async function getAppAutoUpdateStatusService(appId: string) {
-    if (!(await currentPublishedSubmission(appId))) return null
+    if (
+        (await readAppWithdrawal(appId)) ||
+        !(await currentPublishedSubmission(appId))
+    )
+        return null
     return { paused: await appAutoUpdatesPaused(appId) }
 }
 
@@ -97,7 +103,10 @@ export async function setAppAutoUpdatesPausedService(
         if (user?.accountType !== 'staff') throw new PermissionDeniedError()
         const { appId, paused } = input
         await lockAppAutoUpdates(tx, appId)
-        if (!(await currentPublishedSubmission(appId, tx)))
+        if (
+            (await readAppWithdrawal(appId, tx)) ||
+            !(await currentPublishedSubmission(appId, tx))
+        )
             throw new SubmissionConflictError()
         if ((await appAutoUpdatesPaused(appId, tx)) === paused)
             return { result: { paused } }
@@ -146,6 +155,7 @@ export async function leaseRegisteredAppForReleasePoll() {
             })
             .from(sql`(values (1)) as candidate(value)`)
         if (!gate?.locked) return undefined
+        if (await readAppWithdrawal(appId, tx)) return undefined
         const [state] = await tx
             .select()
             .from(settings)

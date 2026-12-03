@@ -26,6 +26,9 @@ const access = vi.fn(async (_action: string) => ({ userId: actor }))
 const rateLimit = vi.fn(async (_input: object) => {})
 const request = vi.fn<() => Request>()
 const service = vi.fn(async (..._parameters: unknown[]) => ({ id }))
+const requestWithdrawal = vi.fn(async (_appId: string, _actor: string) => ({
+    status: 'pending',
+}))
 const autoUpdateStatus = vi.fn(async (_appId: string) => ({ paused: false }))
 const setAutoUpdates = vi.fn(
     async (input: { paused: boolean }, _actor: string) => ({
@@ -47,6 +50,9 @@ vi.mock('@tanstack/react-start', () => ({ createServerFn: createServerFnStub }))
 vi.mock('@tanstack/react-start/server', () => ({ getRequest: request }))
 vi.mock('@/server/Marketplace/account-access.service.ts', () => ({
     requireMarketplaceAccountAccessService: access,
+}))
+vi.mock('@/server/Marketplace/Submissions/app-withdrawal.service.ts', () => ({
+    requestAppWithdrawalService: requestWithdrawal,
 }))
 vi.mock(
     '@/server/Marketplace/Submissions/auto-update-settings.service.ts',
@@ -123,9 +129,40 @@ test('blocks cross-origin writes before any account lookup or action', async () 
     await expect(
         call(api.createSubmissionHandler, firstRelease),
     ).rejects.toThrow()
+    await expect(
+        call(api.requestAppWithdrawalHandler, { appId: submission.appId }),
+    ).rejects.toThrow()
     expect(access).not.toHaveBeenCalled()
     expect(rateLimit).not.toHaveBeenCalled()
     expect(service).not.toHaveBeenCalled()
+    expect(requestWithdrawal).not.toHaveBeenCalled()
+})
+
+test('validates, authorizes and rate limits a maintainer app withdrawal before forwarding it', async () => {
+    const handler = api.requestAppWithdrawalHandler
+    const args = { appId: submission.appId }
+    await expect(call(handler, { appId: 'invalid' })).rejects.toThrow()
+    await expect(call(handler, { ...args, actor: 'other' })).rejects.toThrow()
+    expect(access).not.toHaveBeenCalled()
+
+    access.mockRejectedValueOnce(new Error('permission denied'))
+    await expect(call(handler, args)).rejects.toThrow('permission denied')
+    rateLimit.mockRejectedValueOnce(new Error('rate limited'))
+    await expect(call(handler, args)).rejects.toThrow('rate limited')
+    expect(requestWithdrawal).not.toHaveBeenCalled()
+
+    expect(await call(handler, args)).toEqual({ status: 'pending' })
+    expect(access.mock.calls.map(([action]) => action)).toEqual(
+        Array(3).fill('submit'),
+    )
+    expect(rateLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+            scope: 'marketplace-app-withdrawal',
+            identifiers: [actor],
+            includeClientIp: false,
+        }),
+    )
+    expect(requestWithdrawal).toHaveBeenCalledWith(submission.appId, actor)
 })
 
 test('scopes contributor reads and edits to the authenticated actor', async () => {

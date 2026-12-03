@@ -46,6 +46,9 @@ const handlers = {
     getReviewSubmissionsHandler: vi.fn(async (_input: unknown) => ({})),
     getDeveloperSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     getReviewSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
+    requestAppWithdrawalHandler: vi.fn(async (_input: unknown) => ({
+        status: 'pending',
+    })),
     reviewSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     revokeSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     setAppAutoUpdatesPausedHandler: vi.fn(
@@ -503,6 +506,43 @@ describe('submission details logic', () => {
                 reason: 'Ownership changed',
             },
         })
+    })
+
+    it('requires confirmation before withdrawing a published app from the catalog', async () => {
+        queryState.data = detail('published', { appWithdrawal: 'available' })
+        renderDetails().handler.handleOpenWithdrawalConfirmation()
+        expect(renderDetails().state.withdrawalConfirmationOpen).toBe(false)
+        const developer = () => renderDetails('developer', 'dev-1')
+        developer().handler.handleConfirmAppWithdrawal()
+        developer().handler.handleOpenWithdrawalConfirmation()
+        expect(developer().state.withdrawalConfirmationOpen).toBe(true)
+        developer().handler.handleCloseWithdrawalConfirmation()
+        developer().handler.handleConfirmAppWithdrawal()
+        expect(handlers.requestAppWithdrawalHandler).not.toHaveBeenCalled()
+
+        developer().handler.handleOpenWithdrawalConfirmation()
+        developer().handler.handleConfirmAppWithdrawal()
+        await settle()
+        expect(handlers.requestAppWithdrawalHandler).toHaveBeenCalledWith({
+            data: { appId: row.appId },
+        })
+        expect(developer().state.withdrawalConfirmationOpen).toBe(false)
+        expect(invalidate).toHaveBeenCalledWith({
+            queryKey: ['marketplace-submissions', 'dev-1', 'developer'],
+        })
+        expect(toastSuccess).toHaveBeenCalledWith(
+            'submissions.appWithdrawal.pending',
+            { title: 'submissions.title' },
+        )
+
+        queryState.data = detail('published', { appWithdrawal: 'pending' })
+        developer().handler.handleOpenWithdrawalConfirmation()
+        developer().handler.handleConfirmAppWithdrawal()
+        expect(handlers.requestAppWithdrawalHandler).toHaveBeenCalledTimes(1)
+        expect(developer().state.appWithdrawal).toBe('pending')
+
+        queryState.data = detail('published', { appWithdrawal: 'withdrawn' })
+        expect(developer().state.appWithdrawal).toBe('withdrawn')
     })
 
     it('rejects an invalid stop request before calling the server', async () => {

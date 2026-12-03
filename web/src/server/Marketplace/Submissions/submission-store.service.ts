@@ -1,6 +1,7 @@
 import { and, desc, eq, lte, sql, type SQLWrapper } from 'drizzle-orm'
 import { db } from '@/db'
 import {
+    marketplaceAppWithdrawals,
     marketplaceRepositoryClaims,
     marketplaceSubmissions,
 } from '@/db/schema.ts'
@@ -22,6 +23,13 @@ import type {
 } from '@/lib/Marketplace/Types/submission.types.ts'
 
 export type Submission = typeof marketplaceSubmissions.$inferSelect
+export const withdrawableSubmissionStatuses: SubmissionStatus[] = [
+    'submitted',
+    'validating',
+    'awaitingReview',
+    'approved',
+    'publishing',
+]
 type SubmissionPatch = Partial<
     Pick<
         Submission,
@@ -41,6 +49,31 @@ export class SubmissionConflictError extends Error {
     constructor() {
         super('submissionConflict')
     }
+}
+
+export async function readAppWithdrawal(
+    appId: string,
+    reader: Pick<typeof db, 'select'> = db,
+) {
+    const [row] = await reader
+        .select()
+        .from(marketplaceAppWithdrawals)
+        .where(eq(marketplaceAppWithdrawals.appId, appId))
+    return row
+}
+
+export function appNotWithdrawn(appId: SQLWrapper) {
+    return sql`not exists (
+        select 1 from ${marketplaceAppWithdrawals}
+        where ${marketplaceAppWithdrawals.appId} = ${appId}
+    )`
+}
+
+export function stoppedByAppWithdrawal(row: Submission) {
+    return (
+        row.status === 'withdrawn' &&
+        row.history.some((event) => event.appWithdrawal)
+    )
 }
 
 export function storedSubmissionJson(column: SQLWrapper) {
@@ -178,6 +211,14 @@ export async function changeSubmission(
         .returning()
     if (!changed) throw new SubmissionConflictError()
     return { result: changed, audit: submissionAudit(changed, event) }
+}
+
+export function stopSubmission(
+    tx: DatabaseTransaction,
+    row: Submission,
+    event: SubmissionEvent,
+) {
+    return changeSubmission(tx, row, event, { nextCheckAt: null })
 }
 
 export async function leaseDueSubmission() {
