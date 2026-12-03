@@ -2,10 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { PencilLine } from 'lucide-react'
 import useTranslationStore from '@/language/useTranslationStore.ts'
 import useEditableStoreAppsLogic from '../Hooks/useEditableStoreAppsLogic.ts'
+import type { EditableStoreAppsProps } from '../Types/app-store-component.types.ts'
 import AppLogo from './AppLogo.tsx'
 
 /** Own apps (any submission status) with a link to their store listing. */
-export default function EditableStoreApps() {
+export default function EditableStoreApps({
+    area = 'user',
+}: EditableStoreAppsProps) {
     const { t } = useTranslationStore()
     const { state } = useEditableStoreAppsLogic()
 
@@ -38,7 +41,11 @@ export default function EditableStoreApps() {
                         </p>
                     </div>
                     <Link
-                        to="/user/app-submissions/$appId"
+                        to={
+                            area === 'admin'
+                                ? '/admin/app-submissions/$appId'
+                                : '/user/app-submissions/$appId'
+                        }
                         params={{ appId: app.appId }}
                         className="comic-btn comic-btn-sm comic-btn-white"
                     >

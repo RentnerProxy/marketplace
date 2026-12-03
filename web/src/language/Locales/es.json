@@ -7,6 +7,21 @@
             "location": "Cuando Marketplace revise y publique tu primera versión, busca el ID de registro del repositorio en los detalles de la versión publicada actualmente.",
             "copyFailed": "No se pudo copiar el ID. Selecciona y copia el valor que se muestra."
         },
+        "firstRelease": {
+            "check": "Verificar repositorio",
+            "refresh": "Actualizar versiones",
+            "proofMissing": "No pudimos verificar la prueba de propiedad. Revisa el archivo en la rama predeterminada e inténtalo de nuevo.",
+            "noReleases": "Publica una versión estable en GitHub con una etiqueta como v1.0.0 y actualiza la lista.",
+            "release": "Versión de GitHub",
+            "assignOfficial": "Asignar este ID oficial de aplicación a este repositorio",
+            "assignmentRequired": "Un administrador con acceso al espacio de nombres debe asignar este ID oficial al repositorio.",
+            "officialAssignment": "Asignación de aplicación oficial",
+            "assignedProof": "ID de prueba del repositorio asignado · {{id}}",
+            "replacementProof": "ID de prueba del nuevo repositorio",
+            "changeAssignment": "Cambiar asignación",
+            "officialProof": "ID de prueba del repositorio para cambiar la asignación · {{id}}",
+            "workflowHint": "Tras publicar la primera versión en Marketplace, el flujo de trabajo de GitHub Actions puede avisar a Marketplace de las siguientes versiones."
+        },
         "title": "Enviar apps",
         "autoUpdates": {
             "title": "Actualizaciones automáticas",
@@ -18,17 +33,25 @@
         },
         "feedback": {
             "autoUpdatesPaused": "Se han pausado las actualizaciones automáticas de esta aplicación.",
-            "autoUpdatesResumed": "Se han reanudado las actualizaciones automáticas de esta aplicación."
+            "autoUpdatesResumed": "Se han reanudado las actualizaciones automáticas de esta aplicación.",
+            "releaseUnavailable": "Esta versión de GitHub no está disponible. Actualiza la lista y elige una versión estable publicada.",
+            "releaseMetadataUnavailable": "Marketplace no encontró metadatos válidos de app.json en esta versión. Revisa el manifiesto y el número de versión y actualiza la lista.",
+            "releaseChanged": "La versión ha cambiado. Actualiza la lista y comprueba los datos de la aplicación antes de volver a enviarla.",
+            "initialReleasePublished": "Esta aplicación ya está publicada. Usa las notificaciones de versiones para enviar actualizaciones.",
+            "invalidInput": "Revisa la selección o la dirección del repositorio e inténtalo de nuevo."
         },
         "steps": {
             "proofTitle": "Demostrar el repositorio",
             "proofDescription": "Solicita una prueba de propiedad y guarda el valor en el repositorio. Después podrás enviar desde ese repositorio.",
-            "versionTitle": "Enviar una versión",
-            "versionDescription": "El nombre, el resumen y la licencia deben coincidir exactamente con el app.json del commit indicado. Al enviar comprobamos que la prueba de propiedad esté en el repositorio.",
-            "versionLocked": "Primero solicita una prueba de propiedad y selecciona el repositorio.",
+            "versionTitle": "Enviar la primera versión",
+            "versionDescription": "Elige una versión de GitHub y un módulo de aplicación. Marketplace lee los metadatos de app.json y envía la primera versión a revisión.",
+            "versionLocked": "Añade la prueba de propiedad y verifica el repositorio para encontrar versiones.",
             "storeTitle": "Diseñar la ficha de la tienda",
             "storeDescription": "Cambia el logo, las capturas y la descripción larga cuando quieras, también durante la revisión y sin nueva versión."
-        }
+        },
+        "description": "Envía tu primera versión desde GitHub y sigue su revisión.",
+        "noAssignment": "Ningún repositorio asignado",
+        "removeAssignment": "Eliminar asignación"
     },
     "common": {
         "active": "Activo",

@@ -318,6 +318,11 @@ describe('editable store apps', () => {
         expect(html).toContain(`href="/user/app-submissions/${appId}"`)
         expect(html).toContain('href="/user/app-submissions/rentner.other"')
         expect(html).toContain('src="/other.webp"')
+
+        const adminHtml = render(
+            createElement(EditableStoreApps, { area: 'admin' }),
+        )
+        expect(adminHtml).toContain(`href="/admin/app-submissions/${appId}"`)
     })
 })
 
@@ -335,10 +340,24 @@ describe('store editor page', () => {
         expect(html).toContain('appStore.notAllowedTitle')
         expect(html).toContain('href="/user/app-submissions"')
         expect(html).not.toContain('appStore.logo.title')
+
+        const adminHtml = render(
+            createElement(StoreEditorPage, {
+                appId,
+                returnTo: '/admin/app-submissions',
+            }),
+        )
+        expect(adminHtml).toContain('href="/admin/app-submissions"')
     })
 
     it('renders all editors with status and a public link when published', () => {
-        const html = render(createElement(StoreEditorPage, { appId }))
+        const html = render(
+            createElement(StoreEditorPage, {
+                appId,
+                returnTo: '/admin/app-submissions',
+            }),
+        )
+        expect(html).toContain('href="/admin/app-submissions"')
         expect(html).toContain('Wetter')
         expect(html).toContain(appId)
         expect(html).toContain('submissions.status.published')

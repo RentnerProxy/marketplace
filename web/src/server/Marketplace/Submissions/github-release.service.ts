@@ -24,9 +24,8 @@ const releaseResponse = z.object({
 const object = z.object({ type: z.enum(['commit', 'tag']), sha: commit })
 const tagRef = z.object({ ref: z.string(), object })
 const tagObject = z.object({ sha: commit, object })
-const releasePageSize = 20
-const releasePageLimit = 3
-const releasePage = z.array(z.unknown()).max(releasePageSize)
+const pollingPages = { size: 20, limit: 3 }
+const onboardingPages = { size: 100, limit: 10, requireComplete: true }
 const tagDepth = 4
 
 function parsePublishedRelease(value: unknown) {
@@ -38,6 +37,7 @@ function parsePublishedRelease(value: unknown) {
               id: release.data.id,
               tag: release.data.tag_name,
               version: version.data,
+              publishedAt: Date.parse(release.data.published_at),
           }
         : null
 }
@@ -47,23 +47,69 @@ export async function listPublishedReleaseUpdates(
     version: string,
     token: string,
 ) {
-    const releases: NonNullable<ReturnType<typeof parsePublishedRelease>>[] = []
-    for (let page = 1; page <= releasePageLimit; page++) {
+    const releases = await readPublishedReleases(
+        repository,
+        token,
+        pollingPages,
+    )
+    return releases
+        .filter((release) => Bun.semver.order(release.version, version) > 0)
+        .toSorted((a, b) => Bun.semver.order(a.version, b.version))
+        .map(releaseOption)
+}
+
+export async function listPublishedReleases(
+    repository: string,
+    token: string | undefined,
+) {
+    const releases = await readPublishedReleases(
+        repository,
+        token,
+        onboardingPages,
+    )
+    return releases
+        .toSorted(
+            (a, b) =>
+                Bun.semver.order(b.version, a.version) ||
+                b.publishedAt - a.publishedAt,
+        )
+        .map(releaseOption)
+}
+
+type PublishedRelease = NonNullable<ReturnType<typeof parsePublishedRelease>>
+
+function releaseOption({ id, tag, version }: PublishedRelease) {
+    return { id, tag, version }
+}
+
+async function readPublishedReleases(
+    repository: string,
+    token: string | undefined,
+    {
+        size,
+        limit,
+        requireComplete,
+    }: { size: number; limit: number; requireComplete?: boolean },
+) {
+    const releasePage = z.array(z.unknown()).max(size)
+    const releases: PublishedRelease[] = []
+    for (let page = 1; page <= limit; page++) {
         const entries = releasePage.parse(
             // oxlint-disable-next-line no-await-in-loop -- A short page ends the bounded scan.
             await githubJsonWithExactIds(
-                `/repos/${repository}/releases?per_page=${releasePageSize}&page=${page}`,
+                `/repos/${repository}/releases?per_page=${size}&page=${page}`,
                 { token },
             ),
         )
         for (const entry of entries) {
             const release = parsePublishedRelease(entry)
-            if (release && Bun.semver.order(release.version, version) > 0)
-                releases.push(release)
+            if (release) releases.push(release)
         }
-        if (entries.length < releasePageSize) break
+        if (entries.length < size) return releases
     }
-    return releases.toSorted((a, b) => Bun.semver.order(a.version, b.version))
+    if (requireComplete)
+        throw new Error('Release list exceeds the discovery limit')
+    return releases
 }
 
 export async function pinPublishedRelease(
@@ -95,7 +141,7 @@ export function isReleaseSourceUnavailable(error: unknown) {
 export async function pinPublishedReleaseById(
     repository: string,
     releaseId: string,
-    token: string,
+    token: string | undefined,
     expectedTag?: string,
 ): Promise<{ release: AutomaticRelease; version: string } | null> {
     const base = `/repos/${repository}`

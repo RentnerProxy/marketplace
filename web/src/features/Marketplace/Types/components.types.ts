@@ -4,6 +4,11 @@ import type {
     getReviewSubmissionsHandler,
 } from '../middleware.ts'
 
+export type DeveloperSubmissionsProps = {
+    userId: string
+    area?: 'user' | 'admin'
+}
+
 export type SubmissionMode = 'developer' | 'review'
 export type SubmissionDetail = Awaited<
     ReturnType<typeof getReviewSubmissionHandler>
@@ -15,6 +20,7 @@ export type SubmissionRow = Awaited<
 export type SubmissionQueueProps = {
     mode: SubmissionMode
     userId: string
+    canAssignOfficial?: boolean
 }
 
 export type SubmissionDetailsProps = SubmissionQueueProps & {

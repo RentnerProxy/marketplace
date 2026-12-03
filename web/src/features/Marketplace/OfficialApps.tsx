@@ -2,76 +2,78 @@ import { TextInput } from '@rentnerkev/inputs'
 import useTranslationStore from '@/language/useTranslationStore.ts'
 import { useOfficialAppsLogic } from './Hooks/useOfficialAppsLogic.ts'
 
-export default function OfficialApps({ userId }: { userId: string }) {
+export default function OfficialApps({
+    userId,
+    appId,
+    onAssignmentChange,
+}: {
+    userId: string
+    appId: string
+    onAssignmentChange?: () => Promise<void>
+}) {
     const { t } = useTranslationStore()
-    const { state, setter, handler } = useOfficialAppsLogic(userId)
+    const { state, setter, handler } = useOfficialAppsLogic(
+        userId,
+        appId,
+        onAssignmentChange,
+    )
 
     return (
-        <div className="marketplace-content-panel space-y-5 rounded-2xl border border-border-dark bg-surface-dark p-5 sm:p-6">
-            <form onSubmit={handler.submit} className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+        <section className="space-y-3 border-t border-border-dark pt-5">
+            <h3 className="font-extrabold text-(color:--marketplace-ink-soft)">
+                {t('submissions.firstRelease.officialAssignment')}
+            </h3>
+            {state.isPending && (
+                <p role="status" className="text-sm text-secondary-text">
+                    {t('submissions.loading')}
+                </p>
+            )}
+            {state.isError && <p role="alert">{t('submissions.loadError')}</p>}
+            {!state.isPending && !state.isError && !state.assignment && (
+                <p className="text-sm text-secondary-text">
+                    {t('submissions.noAssignment')}
+                </p>
+            )}
+            {state.assignment && (
+                <form onSubmit={handler.submit} className="space-y-3">
+                    {state.assignment.claimId ? (
+                        <p className="wrap-anywhere text-sm text-secondary-text">
+                            {t('submissions.firstRelease.assignedProof', {
+                                id: state.assignment.claimId,
+                            })}
+                        </p>
+                    ) : (
+                        <p className="text-sm text-secondary-text">
+                            {t('submissions.noAssignment')}
+                        </p>
+                    )}
                     <TextInput
-                        label={t('submissions.appId')}
-                        value={state.appId}
-                        onValueChange={setter.setAppId}
-                        maxLength={97}
-                        disabled={state.pending}
-                        required
-                    />
-                    <TextInput
-                        label={t('submissions.claimId')}
+                        label={t('submissions.firstRelease.replacementProof')}
                         value={state.claimId}
                         onValueChange={setter.setClaimId}
                         maxLength={36}
                         disabled={state.pending}
                     />
-                </div>
-                <div className="flex flex-wrap gap-3">
-                    <button
-                        type="submit"
-                        value="assign"
-                        disabled={state.pending || !state.claimId.trim()}
-                        className="min-h-12 rounded-xl bg-primary px-4 py-2 text-sm font-extrabold text-primary-foreground enabled:hover:bg-primary-hover disabled:opacity-55"
-                    >
-                        {t('submissions.assign')}
-                    </button>
-                    <button
-                        type="submit"
-                        value="remove"
-                        disabled={state.pending || !state.revision}
-                        className="min-h-12 rounded-xl border border-border-dark bg-input-dark px-4 py-2 text-sm font-extrabold text-(color:--marketplace-ink-soft) disabled:opacity-55"
-                    >
-                        {t('submissions.removeAssignment')}
-                    </button>
-                </div>
-            </form>
-            {state.apps.isPending && (
-                <p className="text-sm text-secondary-text">
-                    {t('submissions.loading')}
-                </p>
-            )}
-            {state.apps.isError && (
-                <p role="alert">{t('submissions.loadError')}</p>
-            )}
-            <ul className="space-y-2">
-                {state.apps.data?.map((entry) => (
-                    <li key={entry.appId}>
+                    <div className="flex flex-wrap gap-3">
                         <button
-                            type="button"
-                            disabled={state.pending}
-                            className="flex w-full flex-wrap gap-x-5 gap-y-1 rounded-lg border border-border-dark bg-background-dark/35 p-3 text-start text-sm hover:border-primary"
-                            onClick={() => handler.select(entry)}
+                            type="submit"
+                            value="assign"
+                            disabled={!state.canChange}
+                            className="marketplace-table-control cursor-pointer disabled:cursor-not-allowed disabled:opacity-55"
                         >
-                            <span className="wrap-anywhere font-semibold text-white">
-                                {entry.appId}
-                            </span>
-                            <span className="wrap-anywhere text-secondary-text">
-                                {entry.claimId ?? t('submissions.noAssignment')}
-                            </span>
+                            {t('submissions.firstRelease.changeAssignment')}
                         </button>
-                    </li>
-                ))}
-            </ul>
-        </div>
+                        <button
+                            type="submit"
+                            value="remove"
+                            disabled={!state.canRemove}
+                            className="marketplace-table-control cursor-pointer disabled:cursor-not-allowed disabled:opacity-55"
+                        >
+                            {t('submissions.removeAssignment')}
+                        </button>
+                    </div>
+                </form>
+            )}
+        </section>
     )
 }

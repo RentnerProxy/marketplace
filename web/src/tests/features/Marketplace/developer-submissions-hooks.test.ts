@@ -5,42 +5,92 @@ import {
     resetHooks,
 } from '@/tests/layouts/hook-harness.ts'
 
-type MutationOptions = {
-    mutationFn: () => Promise<unknown>
+type MutationOptions<Input> = {
+    mutationFn: (input: Input) => Promise<unknown>
     onSuccess: (result: unknown) => Promise<unknown>
     onError: (error: unknown) => unknown
+}
+
+type QueryOptions = {
+    queryKey: unknown[]
+    queryFn: (context: { signal: AbortSignal }) => Promise<unknown>
+    enabled?: boolean
+    retry?: boolean
+    refetchOnWindowFocus?: boolean
+    refetchOnReconnect?: boolean
+    refetchInterval?: number
 }
 
 const pending: Array<Promise<unknown>> = []
 const toastSuccess = vi.fn()
 const toastError = vi.fn()
+const refetch = vi.fn(async (_queryKey: unknown[]) => {})
 const handlers = {
     createSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
+    getFirstReleaseChoicesHandler: vi.fn(async (_input: unknown) => ({})),
+    getFirstReleaseSourceHandler: vi.fn(async (_input: unknown) => ({})),
     getRepositoryClaimsHandler: vi.fn(async () => ({})),
-    requestRepositoryClaimHandler: vi.fn(async (_input: unknown) => ({})),
+    requestRepositoryClaimHandler: vi.fn(async (_input: unknown) => ({
+        id: claimId,
+    })),
 }
 const claimId = '019f72d1-dc60-7040-bdac-9e201573f001'
+const otherClaim = '019f72d1-dc60-7040-bdac-9e201573f002'
+const commit = '83b4e801d09e7c1a25e80c151ad8af8c70a7dfa7'
+const newest = { id: '98', version: '1.2.0', tag: 'v1.2.0' }
+const first = { id: '9', version: '1.1.0', tag: 'v1.1.0' }
+const monitor = {
+    path: 'apps/monitoring',
+    appId: 'publisher.monitoring',
+    version: first.version,
+    publisherName: 'Publisher',
+    display: { name: 'Monitoring', summary: 'Watch outages.', license: 'MIT' },
+    isPublished: false,
+    officialAssigned: false,
+    canAssignOfficial: false,
+}
+const claims = {
+    buildsEnabled: true,
+    claims: [
+        { id: claimId, repository: 'Publisher/my-apps' },
+        { id: otherClaim, repository: 'Publisher/more-apps' },
+    ],
+}
+
+const queries = new Map<string, QueryOptions>()
+const cache = new Map<string, unknown>()
 
 vi.mock('react', () => hookReact)
 vi.mock('@tanstack/react-query', () => ({
     queryOptions: (options: unknown) => options,
-    useQuery: () => ({
-        data: {
-            buildsEnabled: true,
-            claims: [
-                { id: claimId, repository: 'RentnerProxy/app-monitoring' },
-            ],
-        },
-        isPending: false,
-        isError: false,
-    }),
+    useQuery(options: QueryOptions) {
+        const name =
+            options.queryKey[0] === 'marketplace-claims'
+                ? 'claims'
+                : options.queryKey[4] === 'choices'
+                  ? 'choices'
+                  : options.queryKey.length === 6
+                    ? 'release'
+                    : 'module'
+        queries.set(name, options)
+        const result = cache.get(JSON.stringify(options.queryKey))
+        return {
+            data: result instanceof Error ? undefined : result,
+            error: result instanceof Error ? result : null,
+            isError: result instanceof Error,
+            isFetching: options.enabled && result === undefined,
+            isPending: result === undefined,
+            isSuccess: result !== undefined && !(result instanceof Error),
+            refetch: () => refetch(options.queryKey),
+        }
+    },
     useQueryClient: () => ({ invalidateQueries: vi.fn(async () => {}) }),
-    useMutation: (options: MutationOptions) => ({
+    useMutation: <Input>(options: MutationOptions<Input>) => ({
         isPending: false,
-        mutate() {
+        mutate(input: Input) {
             pending.push(
                 options
-                    .mutationFn()
+                    .mutationFn(input)
                     .then((result) => options.onSuccess(result))
                     .catch((error: unknown) => options.onError(error)),
             )
@@ -58,106 +108,216 @@ vi.mock('@/features/Marketplace/middleware.ts', () => handlers)
 const { useDeveloperSubmissionsLogic } =
     await import('@/features/Marketplace/Hooks/useDeveloperSubmissionsLogic.ts')
 
-type FieldName = Parameters<
-    ReturnType<typeof useDeveloperSubmissionsLogic>['setter']['setField']
->[0]
-
-// The values of Monitoring 1.1.0 as a developer copies them, with what the copy brings along.
-const pasted: Record<FieldName, string> = {
-    commit: ' 83B4E801D09E7C1A25E80C151AD8AF8C70A7DFA7\t',
-    path: '. ',
-    appId: 'rentnerproxy.monitoring ',
-    version: '\t1.1.0',
-    publisherName: 'RentnerProxy ',
-    name: 'Monitoring ',
-    summary: 'Watch the availability of your proxy hosts and record outages.\n',
-    license: ' MIT\t',
-    configSchema: ' ',
+function render(area: 'user' | 'admin' = 'user') {
+    return renderHook(() => useDeveloperSubmissionsLogic('dev-1', area))
 }
 
-function render() {
-    return renderHook(() => useDeveloperSubmissionsLogic('dev-1'))
+function setResult(query: string, data: unknown) {
+    const options = queries.get(query)
+    if (!options) throw Error('Missing query: ' + query)
+    cache.set(JSON.stringify(options.queryKey), data)
 }
 
-function fill(values: Partial<Record<FieldName, string>>) {
-    for (const [name, value] of Object.entries(values))
-        render().setter.setField(name as FieldName, value)
-}
+const submitEvent = { preventDefault() {} } as never
 
-async function submit() {
-    render().handler.submitCandidate({ preventDefault() {} } as never)
+async function submit(area: 'user' | 'admin' = 'user') {
+    render(area).handler.submitCandidate(submitEvent)
     await Promise.all(pending.splice(0))
 }
 
-function invalidFields() {
-    return render()
-        .state.fields.filter(({ invalid }) => invalid)
-        .map(({ name }) => name)
+function checkRelease(module: typeof monitor | null = monitor) {
+    render().handler.handleCheckRepository()
+    render()
+    setResult('choices', [first])
+    render()
+    setResult('release', {
+        commit,
+        tag: first.tag,
+        version: first.version,
+        module,
+        modulePaths: [monitor.path],
+    })
 }
 
 beforeEach(() => {
     resetHooks()
     vi.clearAllMocks()
     pending.length = 0
+    queries.clear()
+    cache.clear()
+    render()
+    setResult('claims', claims)
 })
 
-describe('developer submission logic', () => {
-    it('rejects a pasted commit with extra hex characters after trimming', async () => {
-        fill({ ...pasted, commit: ' ' + 'a'.repeat(41) + ' ' })
-        await submit()
+describe('first release submission logic', () => {
+    it('checks on demand, defaults to the first release, and discards results on repository change', async () => {
+        render()
+        expect(queries.get('choices')?.enabled).toBe(false)
+        expect(queries.get('release')?.enabled).toBe(false)
+        render().handler.handleCheckRepository()
+        expect(render().state.checkPending).toBe(true)
 
-        expect(handlers.createSubmissionHandler).not.toHaveBeenCalled()
-        expect(invalidFields()).toEqual(['commit'])
+        const signal = new AbortController().signal
+        const options = queries.get('choices')
+        await options?.queryFn({ signal })
+        expect(options).toMatchObject({
+            enabled: true,
+            retry: false,
+            refetchOnWindowFocus: false,
+            refetchOnReconnect: false,
+        })
+        expect(options?.refetchInterval).toBeUndefined()
+        expect(handlers.getFirstReleaseChoicesHandler).toHaveBeenCalledWith({
+            data: { claimId },
+            signal,
+        })
+
+        setResult('choices', [newest, first])
+        expect(render().state.releaseId).toBe(newest.id)
+        await queries.get('release')?.queryFn({ signal })
+        expect(handlers.getFirstReleaseSourceHandler).toHaveBeenCalledWith({
+            data: { claimId, releaseId: newest.id },
+            signal,
+        })
+        render().handler.handleRepositoryChange(otherClaim)
+        const { state } = render()
+        expect(state.claimId).toBe(otherClaim)
+        expect(state.releaseId).toBe('')
+        expect(queries.get('choices')?.enabled).toBe(false)
     })
 
-    it('drops the spaces, tabs and line breaks a copied value brings at its ends', async () => {
-        fill(pasted)
-        await submit()
+    it('refreshes proof and choices after a proof failure', () => {
+        render().handler.handleCheckRepository()
+        render()
+        const previous = queries.get('choices')?.queryKey
+        setResult('choices', new Error('ownershipChanged'))
+        expect(render().state.discoveryError).toBe(
+            'submissions.firstRelease.proofMissing',
+        )
+        render().handler.handleCheckRepository()
+        expect(render().state.discoveryError).toBeNull()
+        expect(queries.get('choices')?.queryKey).not.toEqual(previous)
+    })
 
-        expect(handlers.createSubmissionHandler).toHaveBeenCalledTimes(1)
-        const [{ data }] = handlers.createSubmissionHandler.mock.calls[0] as [
-            { data: Record<string, unknown> },
-        ]
-        expect(data).toMatchObject({
-            claimId,
-            commit: '83b4e801d09e7c1a25e80c151ad8af8c70a7dfa7',
-            path: '.',
-            appId: 'rentnerproxy.monitoring',
-            version: '1.1.0',
-            publisherName: 'RentnerProxy',
-            display: {
-                name: 'Monitoring',
-                summary:
-                    'Watch the availability of your proxy hosts and record outages.',
-                license: 'MIT',
-            },
-            targets: ['linux-amd64', 'linux-arm64'],
+    it('submits only the selected module coordinates with the same request ID on retry', async () => {
+        checkRelease(null)
+        render()
+        setResult('release', {
+            commit,
+            module: null,
+            modulePaths: [monitor.path, 'apps/dns'],
         })
-        expect(data).not.toHaveProperty('configSchema')
+        const { handler, state } = render()
+        expect(state.canSubmit).toBe(false)
+        expect(state.moduleOptions).toHaveLength(2)
+        handler.handlePathChange(monitor.path)
+        expect(render().state.modulePath).toBe(monitor.path)
+        const signal = new AbortController().signal
+        await queries.get('module')?.queryFn({ signal })
+        expect(handlers.getFirstReleaseSourceHandler).toHaveBeenCalledWith({
+            data: { claimId, releaseId: first.id, path: monitor.path },
+            signal,
+        })
+        setResult('module', { commit, module: monitor })
+        handlers.createSubmissionHandler.mockRejectedValueOnce(
+            new Error('submissionConflict'),
+        )
+        await submit()
+        await submit()
+        expect(handlers.createSubmissionHandler).toHaveBeenCalledTimes(2)
+        expect(handlers.createSubmissionHandler.mock.calls[0]).toEqual(
+            handlers.createSubmissionHandler.mock.calls[1],
+        )
+        expect(handlers.createSubmissionHandler).toHaveBeenLastCalledWith({
+            data: {
+                requestId: expect.any(String),
+                claimId,
+                releaseId: first.id,
+                path: monitor.path,
+                commit,
+                official: false,
+            },
+        })
         expect(toastSuccess).toHaveBeenCalledWith(
             'submissions.feedback.submit',
             { title: 'submissions.title' },
         )
-        expect(invalidFields()).toEqual([])
     })
 
-    it('marks only the fields that do not fit and sends nothing', async () => {
-        fill({ ...pasted, version: 'v1.1', license: 'MIT License' })
+    it('disables published apps and requires explicit official marking on the admin page', async () => {
+        checkRelease({ ...monitor, isPublished: true })
+        expect(render().state.module?.isPublished).toBe(true)
         await submit()
-
         expect(handlers.createSubmissionHandler).not.toHaveBeenCalled()
-        expect(toastError).toHaveBeenCalledWith(
-            'submissions.feedback.invalidInput',
-            { title: 'submissions.actionFailed' },
-        )
-        expect(invalidFields()).toEqual(['version', 'license'])
 
-        // Editing a marked field clears its mark; the other one stays until it is fixed.
-        fill({ version: '1.1.0' })
-        expect(invalidFields()).toEqual(['license'])
-        fill({ license: 'MIT' })
-        await submit()
-        expect(handlers.createSubmissionHandler).toHaveBeenCalledTimes(1)
-        expect(invalidFields()).toEqual([])
+        setResult('release', {
+            commit,
+            module: {
+                ...monitor,
+                appId: 'rentnerproxy.monitoring',
+                canAssignOfficial: true,
+            },
+        })
+        expect(render().state.canAssign).toBe(false)
+        expect(render().state.canSubmit).toBe(false)
+        expect(render('admin').state.canAssign).toBe(true)
+        expect(render('admin').state.canSubmit).toBe(false)
+        render('admin').setter.setOfficial(true)
+        expect(render('admin').state.canSubmit).toBe(true)
+        await submit('admin')
+        expect(handlers.createSubmissionHandler).toHaveBeenCalledWith({
+            data: expect.objectContaining({ official: true }),
+        })
+    })
+
+    it('reuses the request ID after refreshing a successfully assigned repository', async () => {
+        const officialModule = {
+            ...monitor,
+            appId: 'rentnerproxy.monitoring',
+            canAssignOfficial: true,
+        }
+        checkRelease(officialModule)
+        render('admin').setter.setOfficial(true)
+        handlers.createSubmissionHandler.mockRejectedValueOnce(
+            new Error('error'),
+        )
+        await submit('admin')
+
+        checkRelease({
+            ...officialModule,
+            officialAssigned: true,
+            canAssignOfficial: false,
+        })
+        await submit('admin')
+        const [firstRequest, retryRequest] =
+            handlers.createSubmissionHandler.mock.calls
+        expect(firstRequest?.[0]).toMatchObject({
+            data: { official: true, requestId: expect.any(String) },
+        })
+        const request = firstRequest?.[0] as
+            { data: { requestId: string } } | undefined
+        const requestId = request?.data.requestId
+        expect(retryRequest?.[0]).toMatchObject({
+            data: { official: false, requestId },
+        })
+    })
+
+    it('refetches the same source after an administrator changes an existing assignment', async () => {
+        checkRelease(null)
+        render('admin').handler.handlePathChange(monitor.path)
+        render('admin')
+        setResult('module', {
+            commit,
+            module: {
+                ...monitor,
+                appId: 'rentnerproxy.monitoring',
+                canManageOfficialAssignment: true,
+            },
+        })
+        const { state, handler } = render('admin')
+        expect(state.canSubmit).toBe(false)
+        await handler.handleAssignmentChange()
+        expect(refetch).toHaveBeenCalledWith(queries.get('module')?.queryKey)
+        expect(render('admin').state.modulePath).toBe(monitor.path)
     })
 })

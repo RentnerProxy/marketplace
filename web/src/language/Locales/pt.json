@@ -7,6 +7,21 @@
             "location": "Depois que o Marketplace analisar e publicar sua primeira versão, você encontrará o ID de registro do repositório nos detalhes da versão publicada atualmente.",
             "copyFailed": "Não foi possível copiar o ID. Selecione e copie o valor exibido."
         },
+        "firstRelease": {
+            "check": "Verificar repositório",
+            "refresh": "Atualizar versões",
+            "proofMissing": "Não foi possível verificar a prova de propriedade. Confirme o ficheiro no ramo predefinido e tente novamente.",
+            "noReleases": "Publique uma versão estável no GitHub com uma etiqueta como v1.0.0 e atualize a lista.",
+            "release": "Versão do GitHub",
+            "assignOfficial": "Atribuir este ID de aplicação oficial a este repositório",
+            "assignmentRequired": "Um administrador com acesso ao espaço de nomes deve atribuir este ID oficial ao repositório.",
+            "officialAssignment": "Atribuição de aplicação oficial",
+            "assignedProof": "ID da prova do repositório atribuído · {{id}}",
+            "replacementProof": "ID da prova do novo repositório",
+            "changeAssignment": "Alterar atribuição",
+            "officialProof": "ID da prova do repositório para alterar a atribuição · {{id}}",
+            "workflowHint": "Depois de publicar a primeira versão no Marketplace, o fluxo de trabalho do GitHub Actions pode informar o Marketplace sobre versões futuras."
+        },
         "title": "Enviar apps",
         "autoUpdates": {
             "title": "Atualizações automáticas",
@@ -18,17 +33,25 @@
         },
         "feedback": {
             "autoUpdatesPaused": "As atualizações automáticas desta aplicação foram pausadas.",
-            "autoUpdatesResumed": "As atualizações automáticas desta aplicação foram retomadas."
+            "autoUpdatesResumed": "As atualizações automáticas desta aplicação foram retomadas.",
+            "releaseUnavailable": "Esta versão do GitHub não está disponível. Atualize a lista e escolha uma versão estável publicada.",
+            "releaseMetadataUnavailable": "O Marketplace não encontrou metadados válidos em app.json para esta versão. Confirme o manifesto da aplicação e a versão e atualize a lista.",
+            "releaseChanged": "A versão foi alterada. Atualize a lista e confirme os dados da aplicação antes de voltar a enviar.",
+            "initialReleasePublished": "Esta aplicação já foi publicada. Use as notificações de versões para enviar atualizações.",
+            "invalidInput": "Confirme a seleção ou o endereço do repositório e tente novamente."
         },
         "steps": {
             "proofTitle": "Comprovar o repositório",
             "proofDescription": "Solicite uma prova de propriedade e salve o valor no repositório. Depois você pode enviar a partir desse repositório.",
-            "versionTitle": "Enviar uma versão",
-            "versionDescription": "Nome, resumo e licença devem corresponder exatamente ao app.json do commit informado. No envio verificamos se a prova de propriedade está no repositório.",
-            "versionLocked": "Primeiro solicite uma prova de propriedade e selecione o repositório.",
+            "versionTitle": "Enviar a primeira versão",
+            "versionDescription": "Escolha uma versão do GitHub e um módulo da aplicação. O Marketplace lê os metadados de app.json e envia a primeira versão para revisão.",
+            "versionLocked": "Adicione a prova de propriedade e verifique o repositório para encontrar versões.",
             "storeTitle": "Montar a página na loja",
             "storeDescription": "Altere logo, capturas e descrição longa a qualquer momento – também durante a revisão e sem nova versão."
-        }
+        },
+        "description": "Envie a primeira versão a partir de uma versão do GitHub e acompanhe a revisão.",
+        "noAssignment": "Nenhum repositório atribuído",
+        "removeAssignment": "Remover atribuição"
     },
     "common": {
         "active": "Ativo",

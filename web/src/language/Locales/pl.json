@@ -7,6 +7,21 @@
             "location": "Gdy Marketplace sprawdzi i opublikuje pierwszą wersję, identyfikator rejestracji repozytorium znajdziesz poniżej w szczegółach aktualnie opublikowanej wersji.",
             "copyFailed": "Nie udało się skopiować identyfikatora. Zaznacz i skopiuj wyświetloną wartość."
         },
+        "firstRelease": {
+            "check": "Sprawdź repozytorium",
+            "refresh": "Odśwież wydania",
+            "proofMissing": "Nie udało się potwierdzić własności. Sprawdź plik w domyślnej gałęzi i spróbuj ponownie.",
+            "noReleases": "Opublikuj stabilne wydanie w GitHubie z tagiem takim jak v1.0.0, a następnie odśwież listę.",
+            "release": "Wydanie GitHub",
+            "assignOfficial": "Przypisz do tego repozytorium oficjalny identyfikator aplikacji",
+            "assignmentRequired": "Administrator z dostępem do przestrzeni nazw musi przypisać oficjalny identyfikator aplikacji do repozytorium.",
+            "officialAssignment": "Przypisanie oficjalnej aplikacji",
+            "assignedProof": "Identyfikator dowodu własności przypisanego repozytorium · {{id}}",
+            "replacementProof": "Identyfikator dowodu własności nowego repozytorium",
+            "changeAssignment": "Zmień przypisanie",
+            "officialProof": "Identyfikator dowodu własności do zmiany przypisania · {{id}}",
+            "workflowHint": "Po opublikowaniu pierwszego wydania w Marketplace przepływ pracy GitHub Actions może powiadamiać Marketplace o kolejnych wydaniach."
+        },
         "title": "Zgłoś aplikacje",
         "autoUpdates": {
             "title": "Automatyczne aktualizacje",
@@ -18,17 +33,25 @@
         },
         "feedback": {
             "autoUpdatesPaused": "Wstrzymano automatyczne aktualizacje tej aplikacji.",
-            "autoUpdatesResumed": "Wznowiono automatyczne aktualizacje tej aplikacji."
+            "autoUpdatesResumed": "Wznowiono automatyczne aktualizacje tej aplikacji.",
+            "releaseUnavailable": "To wydanie GitHub jest niedostępne. Odśwież listę i wybierz opublikowane stabilne wydanie.",
+            "releaseMetadataUnavailable": "Marketplace nie znalazł prawidłowych metadanych w pliku app.json tego wydania. Sprawdź manifest aplikacji i wersję wydania, a następnie odśwież listę.",
+            "releaseChanged": "Wydanie uległo zmianie. Odśwież listę i sprawdź dane aplikacji przed ponownym zgłoszeniem.",
+            "initialReleasePublished": "Ta aplikacja jest już opublikowana. Wysyłaj aktualizacje za pomocą powiadomień o wydaniach.",
+            "invalidInput": "Sprawdź wybór lub adres repozytorium i spróbuj ponownie."
         },
         "steps": {
             "proofTitle": "Potwierdź repozytorium",
             "proofDescription": "Poproś o dowód własności i zapisz wartość w repozytorium. Potem możesz zgłaszać z tego repozytorium.",
-            "versionTitle": "Zgłoś wersję",
-            "versionDescription": "Nazwa, podsumowanie i licencja muszą dokładnie odpowiadać plikowi app.json we wskazanym commicie. Przy zgłoszeniu sprawdzamy, czy dowód własności znajduje się w repozytorium.",
-            "versionLocked": "Najpierw poproś o dowód własności i wybierz repozytorium.",
+            "versionTitle": "Zgłoś pierwsze wydanie",
+            "versionDescription": "Wybierz wydanie GitHub i moduł aplikacji. Marketplace odczyta metadane z pliku app.json i przekaże pierwszą wersję do weryfikacji.",
+            "versionLocked": "Dodaj dowód własności i sprawdź repozytorium, aby znaleźć wydania.",
             "storeTitle": "Przygotuj wpis w sklepie",
             "storeDescription": "Zmieniaj logo, zrzuty ekranu i długi opis w dowolnym momencie – także w trakcie weryfikacji i bez nowej wersji."
-        }
+        },
+        "description": "Zgłoś pierwszą wersję z wydania GitHub i śledź stan weryfikacji.",
+        "noAssignment": "Nie przypisano repozytorium",
+        "removeAssignment": "Usuń przypisanie"
     },
     "common": {
         "active": "Aktywne",

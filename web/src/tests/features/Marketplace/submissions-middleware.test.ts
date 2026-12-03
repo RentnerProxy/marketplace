@@ -14,6 +14,14 @@ const actor = 'test-account'
 const claim = fixtureClaim()
 const submission = fixtureRequest(claim.id)
 const id = submission.requestId
+const firstRelease = {
+    requestId: id,
+    claimId: claim.id,
+    path: submission.path,
+    commit: submission.commit,
+    releaseId: '1008',
+    official: false,
+}
 const access = vi.fn(async (_action: string) => ({ userId: actor }))
 const rateLimit = vi.fn(async (_input: object) => {})
 const request = vi.fn<() => Request>()
@@ -51,6 +59,14 @@ vi.mock('@/server/Marketplace/Submissions/decision.service.ts', () => ({
     decideCandidateService: decide,
     stopSubmissionService: service,
 }))
+vi.mock(
+    '@/server/Marketplace/Submissions/first-release-submission.service.ts',
+    () => ({
+        getFirstReleaseChoicesService: service,
+        getFirstReleasePreviewService: service,
+        submitFirstReleaseService: service,
+    }),
+)
 vi.mock('@/server/Marketplace/Submissions/namespace.service.ts', () => ({
     listOfficialAppsService: service,
     changeOfficialAppService: service,
@@ -58,7 +74,6 @@ vi.mock('@/server/Marketplace/Submissions/namespace.service.ts', () => ({
 vi.mock('@/server/Marketplace/Submissions/submit.service.ts', () => ({
     createRepositoryClaimService: service,
     listRepositoryClaimsService: service,
-    submitCandidateService: service,
 }))
 vi.mock('@/server/Marketplace/Submissions/submission-store.service.ts', () => ({
     listSubmissionsService: service,
@@ -106,7 +121,7 @@ test('blocks cross-origin writes before any account lookup or action', async () 
         }),
     )
     await expect(
-        call(api.createSubmissionHandler, submission),
+        call(api.createSubmissionHandler, firstRelease),
     ).rejects.toThrow()
     expect(access).not.toHaveBeenCalled()
     expect(rateLimit).not.toHaveBeenCalled()
@@ -116,9 +131,12 @@ test('blocks cross-origin writes before any account lookup or action', async () 
 test('scopes contributor reads and edits to the authenticated actor', async () => {
     await call(api.getRepositoryClaimsHandler)
     await call(api.requestRepositoryClaimHandler, {
-        repository: claim.repository,
+        repository: 'https://github.com/' + claim.repository + '.git',
     })
-    await call(api.createSubmissionHandler, submission)
+    await call(api.getFirstReleaseChoicesHandler, { claimId: claim.id })
+    const preview = { claimId: claim.id, releaseId: firstRelease.releaseId }
+    await call(api.getFirstReleaseSourceHandler, preview)
+    await call(api.createSubmissionHandler, firstRelease)
     await call(api.getDeveloperSubmissionsHandler, { page: 0 })
     await call(api.getDeveloperSubmissionHandler, { id })
     await call(api.withdrawSubmissionHandler, {
@@ -128,9 +146,12 @@ test('scopes contributor reads and edits to the authenticated actor', async () =
     })
 
     expect(access.mock.calls.map(([action]) => action)).toEqual(
-        Array(6).fill('submit'),
+        Array(8).fill('submit'),
     )
-    expect(service).toHaveBeenCalledWith(submission, actor)
+    expect(service).toHaveBeenCalledWith(claim.repository, actor)
+    expect(service).toHaveBeenCalledWith(claim.id, actor)
+    expect(service).toHaveBeenCalledWith(preview, actor)
+    expect(service).toHaveBeenCalledWith(firstRelease, actor)
     expect(service).toHaveBeenCalledWith(0, actor)
     expect(service).toHaveBeenCalledWith(id, actor)
     expect(service).toHaveBeenCalledWith(
@@ -145,6 +166,36 @@ test('scopes contributor reads and edits to the authenticated actor', async () =
             limit: 5,
         }),
     )
+    expect(rateLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+            scope: 'marketplace-first-release-options',
+            identifiers: [actor],
+        }),
+    )
+    expect(rateLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+            scope: 'marketplace-first-release-source',
+            identifiers: [actor],
+        }),
+    )
+})
+
+test('requires a published release selection and excludes hand-entered metadata', async () => {
+    await expect(
+        call(api.createSubmissionHandler, submission),
+    ).rejects.toThrow()
+    await expect(
+        call(api.createSubmissionHandler, {
+            ...firstRelease,
+            appId: submission.appId,
+        }),
+    ).rejects.toThrow()
+    await expect(
+        call(api.requestRepositoryClaimHandler, {
+            repository: 'https://github.com.example.test/' + claim.repository,
+        }),
+    ).rejects.toThrow()
+    expect(service).not.toHaveBeenCalled()
 })
 
 test('separates review and namespace access and rechecks the approving actor', async () => {

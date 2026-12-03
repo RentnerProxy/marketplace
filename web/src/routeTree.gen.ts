@@ -34,8 +34,8 @@ import { Route as PublicTermsRouteImport } from './routes/_public/terms'
 import { Route as AppsAppIdRouteImport } from './routes/apps_/$appId'
 import { Route as BlogSlugRouteImport } from './routes/blog_/$slug'
 import { Route as UUsernameRouteImport } from './routes/u/$username'
-import { Route as AuthenticatedAdminAppNamespacesRouteImport } from './routes/_authenticated/admin/app-namespaces'
 import { Route as AuthenticatedAdminAppReviewsRouteImport } from './routes/_authenticated/admin/app-reviews'
+import { Route as AuthenticatedAdminAppSubmissionsRouteImport } from './routes/_authenticated/admin/app-submissions'
 import { Route as AuthenticatedAdminAuditLogsRouteImport } from './routes/_authenticated/admin/audit-logs'
 import { Route as AuthenticatedAdminBackupsRouteImport } from './routes/_authenticated/admin/backups'
 import { Route as AuthenticatedAdminDashboardRouteImport } from './routes/_authenticated/admin/dashboard'
@@ -48,6 +48,7 @@ import { Route as AuthenticatedUserAppSubmissionsRouteImport } from './routes/_a
 import { Route as AuthenticatedUserCatalogRouteImport } from './routes/_authenticated/user/catalog'
 import { Route as ApiSystemRestoreStatusRouteImport } from './routes/api/system/restore-status'
 import { Route as ApiUserBackgroundRouteImport } from './routes/api/user/background'
+import { Route as AuthenticatedAdminAppSubmissionsAppIdRouteImport } from './routes/_authenticated/admin/app-submissions_.$appId'
 import { Route as AuthenticatedUserAppSubmissionsAppIdRouteImport } from './routes/_authenticated/user/app-submissions_.$appId'
 import { Route as ApiAdminBackupsBackupIdRouteImport } from './routes/api/admin/backups/$backupId'
 import { Route as ApiAdminBackupsDownloadRouteImport } from './routes/api/admin/backups/download'
@@ -181,16 +182,16 @@ const UUsernameRoute = UUsernameRouteImport.update({
   path: '/u/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedAdminAppNamespacesRoute =
-  AuthenticatedAdminAppNamespacesRouteImport.update({
-    id: '/app-namespaces',
-    path: '/app-namespaces',
-    getParentRoute: () => AuthenticatedAdminRouteRoute,
-  } as any)
 const AuthenticatedAdminAppReviewsRoute =
   AuthenticatedAdminAppReviewsRouteImport.update({
     id: '/app-reviews',
     path: '/app-reviews',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const AuthenticatedAdminAppSubmissionsRoute =
+  AuthenticatedAdminAppSubmissionsRouteImport.update({
+    id: '/app-submissions',
+    path: '/app-submissions',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
 const AuthenticatedAdminAuditLogsRoute =
@@ -261,6 +262,12 @@ const ApiUserBackgroundRoute = ApiUserBackgroundRouteImport.update({
   path: '/api/user/background',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminAppSubmissionsAppIdRoute =
+  AuthenticatedAdminAppSubmissionsAppIdRouteImport.update({
+    id: '/app-submissions_/$appId',
+    path: '/app-submissions/$appId',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedUserAppSubmissionsAppIdRoute =
   AuthenticatedUserAppSubmissionsAppIdRouteImport.update({
     id: '/app-submissions_/$appId',
@@ -334,8 +341,8 @@ export interface FileRoutesByFullPath {
   '/apps/$appId': typeof AppsAppIdRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/u/$username': typeof UUsernameRoute
-  '/admin/app-namespaces': typeof AuthenticatedAdminAppNamespacesRoute
   '/admin/app-reviews': typeof AuthenticatedAdminAppReviewsRoute
+  '/admin/app-submissions': typeof AuthenticatedAdminAppSubmissionsRoute
   '/admin/audit-logs': typeof AuthenticatedAdminAuditLogsRoute
   '/admin/backups': typeof AuthenticatedAdminBackupsRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
@@ -348,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/user/catalog': typeof AuthenticatedUserCatalogRoute
   '/api/system/restore-status': typeof ApiSystemRestoreStatusRoute
   '/api/user/background': typeof ApiUserBackgroundRoute
+  '/admin/app-submissions/$appId': typeof AuthenticatedAdminAppSubmissionsAppIdRoute
   '/user/app-submissions/$appId': typeof AuthenticatedUserAppSubmissionsAppIdRoute
   '/api/admin/backups/$backupId': typeof ApiAdminBackupsBackupIdRoute
   '/api/admin/backups/download': typeof ApiAdminBackupsDownloadRoute
@@ -382,8 +390,8 @@ export interface FileRoutesByTo {
   '/apps/$appId': typeof AppsAppIdRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/u/$username': typeof UUsernameRoute
-  '/admin/app-namespaces': typeof AuthenticatedAdminAppNamespacesRoute
   '/admin/app-reviews': typeof AuthenticatedAdminAppReviewsRoute
+  '/admin/app-submissions': typeof AuthenticatedAdminAppSubmissionsRoute
   '/admin/audit-logs': typeof AuthenticatedAdminAuditLogsRoute
   '/admin/backups': typeof AuthenticatedAdminBackupsRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
@@ -396,6 +404,7 @@ export interface FileRoutesByTo {
   '/user/catalog': typeof AuthenticatedUserCatalogRoute
   '/api/system/restore-status': typeof ApiSystemRestoreStatusRoute
   '/api/user/background': typeof ApiUserBackgroundRoute
+  '/admin/app-submissions/$appId': typeof AuthenticatedAdminAppSubmissionsAppIdRoute
   '/user/app-submissions/$appId': typeof AuthenticatedUserAppSubmissionsAppIdRoute
   '/api/admin/backups/$backupId': typeof ApiAdminBackupsBackupIdRoute
   '/api/admin/backups/download': typeof ApiAdminBackupsDownloadRoute
@@ -433,8 +442,8 @@ export interface FileRoutesById {
   '/apps_/$appId': typeof AppsAppIdRoute
   '/blog_/$slug': typeof BlogSlugRoute
   '/u/$username': typeof UUsernameRoute
-  '/_authenticated/admin/app-namespaces': typeof AuthenticatedAdminAppNamespacesRoute
   '/_authenticated/admin/app-reviews': typeof AuthenticatedAdminAppReviewsRoute
+  '/_authenticated/admin/app-submissions': typeof AuthenticatedAdminAppSubmissionsRoute
   '/_authenticated/admin/audit-logs': typeof AuthenticatedAdminAuditLogsRoute
   '/_authenticated/admin/backups': typeof AuthenticatedAdminBackupsRoute
   '/_authenticated/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
@@ -447,6 +456,7 @@ export interface FileRoutesById {
   '/_authenticated/user/catalog': typeof AuthenticatedUserCatalogRoute
   '/api/system/restore-status': typeof ApiSystemRestoreStatusRoute
   '/api/user/background': typeof ApiUserBackgroundRoute
+  '/_authenticated/admin/app-submissions_/$appId': typeof AuthenticatedAdminAppSubmissionsAppIdRoute
   '/_authenticated/user/app-submissions_/$appId': typeof AuthenticatedUserAppSubmissionsAppIdRoute
   '/api/admin/backups/$backupId': typeof ApiAdminBackupsBackupIdRoute
   '/api/admin/backups/download': typeof ApiAdminBackupsDownloadRoute
@@ -483,8 +493,8 @@ export interface FileRouteTypes {
     | '/apps/$appId'
     | '/blog/$slug'
     | '/u/$username'
-    | '/admin/app-namespaces'
     | '/admin/app-reviews'
+    | '/admin/app-submissions'
     | '/admin/audit-logs'
     | '/admin/backups'
     | '/admin/dashboard'
@@ -497,6 +507,7 @@ export interface FileRouteTypes {
     | '/user/catalog'
     | '/api/system/restore-status'
     | '/api/user/background'
+    | '/admin/app-submissions/$appId'
     | '/user/app-submissions/$appId'
     | '/api/admin/backups/$backupId'
     | '/api/admin/backups/download'
@@ -531,8 +542,8 @@ export interface FileRouteTypes {
     | '/apps/$appId'
     | '/blog/$slug'
     | '/u/$username'
-    | '/admin/app-namespaces'
     | '/admin/app-reviews'
+    | '/admin/app-submissions'
     | '/admin/audit-logs'
     | '/admin/backups'
     | '/admin/dashboard'
@@ -545,6 +556,7 @@ export interface FileRouteTypes {
     | '/user/catalog'
     | '/api/system/restore-status'
     | '/api/user/background'
+    | '/admin/app-submissions/$appId'
     | '/user/app-submissions/$appId'
     | '/api/admin/backups/$backupId'
     | '/api/admin/backups/download'
@@ -581,8 +593,8 @@ export interface FileRouteTypes {
     | '/apps_/$appId'
     | '/blog_/$slug'
     | '/u/$username'
-    | '/_authenticated/admin/app-namespaces'
     | '/_authenticated/admin/app-reviews'
+    | '/_authenticated/admin/app-submissions'
     | '/_authenticated/admin/audit-logs'
     | '/_authenticated/admin/backups'
     | '/_authenticated/admin/dashboard'
@@ -595,6 +607,7 @@ export interface FileRouteTypes {
     | '/_authenticated/user/catalog'
     | '/api/system/restore-status'
     | '/api/user/background'
+    | '/_authenticated/admin/app-submissions_/$appId'
     | '/_authenticated/user/app-submissions_/$appId'
     | '/api/admin/backups/$backupId'
     | '/api/admin/backups/download'
@@ -812,18 +825,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UUsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/admin/app-namespaces': {
-      id: '/_authenticated/admin/app-namespaces'
-      path: '/app-namespaces'
-      fullPath: '/admin/app-namespaces'
-      preLoaderRoute: typeof AuthenticatedAdminAppNamespacesRouteImport
-      parentRoute: typeof AuthenticatedAdminRouteRoute
-    }
     '/_authenticated/admin/app-reviews': {
       id: '/_authenticated/admin/app-reviews'
       path: '/app-reviews'
       fullPath: '/admin/app-reviews'
       preLoaderRoute: typeof AuthenticatedAdminAppReviewsRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/app-submissions': {
+      id: '/_authenticated/admin/app-submissions'
+      path: '/app-submissions'
+      fullPath: '/admin/app-submissions'
+      preLoaderRoute: typeof AuthenticatedAdminAppSubmissionsRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
     '/_authenticated/admin/audit-logs': {
@@ -910,6 +923,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUserBackgroundRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/app-submissions_/$appId': {
+      id: '/_authenticated/admin/app-submissions_/$appId'
+      path: '/app-submissions/$appId'
+      fullPath: '/admin/app-submissions/$appId'
+      preLoaderRoute: typeof AuthenticatedAdminAppSubmissionsAppIdRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/user/app-submissions_/$appId': {
       id: '/_authenticated/user/app-submissions_/$appId'
       path: '/app-submissions/$appId'
@@ -977,8 +997,8 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedAdminRouteRouteChildren {
-  AuthenticatedAdminAppNamespacesRoute: typeof AuthenticatedAdminAppNamespacesRoute
   AuthenticatedAdminAppReviewsRoute: typeof AuthenticatedAdminAppReviewsRoute
+  AuthenticatedAdminAppSubmissionsRoute: typeof AuthenticatedAdminAppSubmissionsRoute
   AuthenticatedAdminAuditLogsRoute: typeof AuthenticatedAdminAuditLogsRoute
   AuthenticatedAdminBackupsRoute: typeof AuthenticatedAdminBackupsRoute
   AuthenticatedAdminDashboardRoute: typeof AuthenticatedAdminDashboardRoute
@@ -987,12 +1007,14 @@ interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminStaffInvitationsRoute: typeof AuthenticatedAdminStaffInvitationsRoute
   AuthenticatedAdminSystemSettingsRoute: typeof AuthenticatedAdminSystemSettingsRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
+  AuthenticatedAdminAppSubmissionsAppIdRoute: typeof AuthenticatedAdminAppSubmissionsAppIdRoute
 }
 
 const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren =
   {
-    AuthenticatedAdminAppNamespacesRoute: AuthenticatedAdminAppNamespacesRoute,
     AuthenticatedAdminAppReviewsRoute: AuthenticatedAdminAppReviewsRoute,
+    AuthenticatedAdminAppSubmissionsRoute:
+      AuthenticatedAdminAppSubmissionsRoute,
     AuthenticatedAdminAuditLogsRoute: AuthenticatedAdminAuditLogsRoute,
     AuthenticatedAdminBackupsRoute: AuthenticatedAdminBackupsRoute,
     AuthenticatedAdminDashboardRoute: AuthenticatedAdminDashboardRoute,
@@ -1003,6 +1025,8 @@ const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren
     AuthenticatedAdminSystemSettingsRoute:
       AuthenticatedAdminSystemSettingsRoute,
     AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
+    AuthenticatedAdminAppSubmissionsAppIdRoute:
+      AuthenticatedAdminAppSubmissionsAppIdRoute,
   }
 
 const AuthenticatedAdminRouteRouteWithChildren =
