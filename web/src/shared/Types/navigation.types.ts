@@ -10,7 +10,7 @@ export type AuthenticatedNavItem = {
     icon: LucideIcon
     to?: AuthenticatedRoute
     permission?: PermissionKey
-    requiresVerifiedDeveloper?: boolean
+    requiresMarketplaceSubmissionAccess?: boolean
     title?: TranslationKey
     description?: TranslationKey
     children?: Array<AuthenticatedNavItem>

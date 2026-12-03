@@ -18,6 +18,7 @@ beforeEach(() => {
         state: {
             copied: false,
             isTechnicalDetailsOpen: false,
+            isRetrying: false,
             details: {
                 category: 'server',
                 errorName: 'ServiceError',
@@ -31,6 +32,7 @@ beforeEach(() => {
         handler: {
             handleCopyTechnicalDetails: mock(async () => {}),
             handleReload: mock(),
+            handleRetry: mock(async () => {}),
         },
         setter: { setIsTechnicalDetailsOpen: mock() },
     }
@@ -42,7 +44,7 @@ afterEach(() => {
 })
 
 describe('RouteErrorComponent', () => {
-    it('renders category, status and cause and wires retry and reload independently', () => {
+    it('renders category, status and cause and wires retry and reload independently', async () => {
         const reset = mock()
         const tree = RouteErrorComponent({ error: new Error('test'), reset })
         const html = renderToStaticMarkup(tree)
@@ -50,8 +52,12 @@ describe('RouteErrorComponent', () => {
         expect(html).toContain('HTTP 503')
         expect(html).toContain('Service temporarily unavailable')
         expect(html).toContain('Upstream timeout')
-        invoke(
-            findElement(tree, (element) => element.props.onClick === reset),
+        await invoke(
+            findElement(
+                tree,
+                (element) =>
+                    element.props.onClick === logic.handler.handleRetry,
+            ),
             'onClick',
         )
         invoke(
@@ -62,8 +68,28 @@ describe('RouteErrorComponent', () => {
             ),
             'onClick',
         )
-        expect(reset).toHaveBeenCalledTimes(1)
+        expect(logic.handler.handleRetry).toHaveBeenCalledTimes(1)
+        expect(reset).not.toHaveBeenCalled()
         expect(logic.handler.handleReload).toHaveBeenCalledTimes(1)
+    })
+
+    it('disables the retry control during a retry and keeps reload available', () => {
+        logic.state.isRetrying = true
+        const tree = RouteErrorComponent({
+            error: new Error('test'),
+            reset: mock(),
+        })
+        const retry = findElement(
+            tree,
+            (element) => element.props.onClick === logic.handler.handleRetry,
+        )
+        expect(retry.props.disabled).toBe(true)
+        expect(retry.props['aria-busy']).toBe(true)
+        const reload = findElement(
+            tree,
+            (element) => element.props.onClick === logic.handler.handleReload,
+        )
+        expect(reload.props.disabled).toBeUndefined()
     })
 
     it('omits optional status and cause for generic errors', () => {

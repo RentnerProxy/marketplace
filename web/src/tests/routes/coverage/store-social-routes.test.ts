@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PROJECT_CONFIG } from '@/config/app.config.ts'
 import { PERMISSIONS } from '@/config/permissions.config.ts'
+import type { AccountType } from '@/lib/Auth/Types/account.types.ts'
 
 type Loaded = Record<string, string> | undefined
 type RouteArgs = {
@@ -43,10 +44,11 @@ const client = {
 }
 const authenticate = mock(
     async (): Promise<{
-        user: { id: string } | null
+        user: { id: string; accountType: AccountType } | null
         permissions: string[]
+        canSubmitMarketplaceApps?: boolean
     }> => ({
-        user: { id: 'reviewer-1' },
+        user: { id: 'reviewer-1', accountType: 'staff' },
         permissions: [PERMISSIONS.ADMIN_MARKETPLACE_REVIEW],
     }),
 )
@@ -59,9 +61,7 @@ function notFound() {
     return Object.assign(new Error('Not found'), { isNotFound: true })
 }
 function redirect(options: { to: string }) {
-    return Object.assign(new Error(`Redirect to ${options.to}`), {
-        to: options.to,
-    })
+    return Object.assign(new Error(`Redirect to ${options.to}`), options)
 }
 function RouteErrorComponent() {
     return createElement('aside', null, 'Route error')
@@ -117,6 +117,10 @@ mock.module('@/features/AppStore/Editor/index.tsx', () => ({
     default: ({ appId }: { appId: string }) =>
         createElement('form', null, `Store editor ${appId}`),
 }))
+mock.module('@/features/Marketplace/DeveloperSubmissions.tsx', () => ({
+    default: ({ userId }: { userId: string }) =>
+        createElement('section', null, `Submissions ${userId}`),
+}))
 mock.module('@/features/PublicProfile/index.tsx', () => ({
     default: ({ username }: { username: string }) =>
         createElement('article', null, `Profile ${username}`),
@@ -138,6 +142,9 @@ mock.module(
 await import('@/routes/apps_/$appId.tsx')
 await import('@/routes/u/$username.tsx')
 await import('@/routes/_authenticated/user/app-submissions_.$appId.tsx')
+await import('@/routes/_authenticated/user/app-submissions.tsx')
+await import('@/routes/_authenticated/admin/app-submissions.tsx')
+await import('@/routes/_authenticated/admin/app-submissions_.$appId.tsx')
 await import('@/routes/_authenticated/admin/app-reviews.tsx')
 await import('@/routes/api/profiles/$userId/banner.ts')
 
@@ -159,7 +166,7 @@ function render(component: (() => ReactNode) | undefined) {
 beforeEach(() => {
     client.ensureQueryData.mockReset().mockResolvedValue(null)
     authenticate.mockReset().mockResolvedValue({
-        user: { id: 'reviewer-1' },
+        user: { id: 'reviewer-1', accountType: 'staff' },
         permissions: [PERMISSIONS.ADMIN_MARKETPLACE_REVIEW],
     })
     serveBanner.mockClear()
@@ -300,6 +307,74 @@ describe('store editor route', () => {
     })
 })
 
+describe('app submissions routes', () => {
+    const superUserPermissions = [
+        PERMISSIONS.ADMIN_SUPER_USER,
+        PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE,
+    ]
+
+    it.each([
+        ['public', [], false, false],
+        ['public', superUserPermissions, false, false],
+        ['staff', [PERMISSIONS.ADMIN_SUPER_USER], false, true],
+        ['staff', superUserPermissions, true, true],
+    ] as const)(
+        'opens submissions for eligible %s accounts with permissions %j',
+        async (
+            accountType,
+            permissions,
+            canAssignOfficial,
+            showOfficialProof,
+        ) => {
+            authenticate.mockResolvedValue({
+                user: { id: 'developer-1', accountType },
+                permissions: [...permissions],
+                canSubmitMarketplaceApps: true,
+            })
+            const options = route('/_authenticated/user/app-submissions')
+            await expect(options.beforeLoad!(args({}))).resolves.toEqual({
+                actorId: 'developer-1',
+                canAssignOfficial,
+                showOfficialProof,
+            })
+            routeContext = { actorId: 'developer-1' }
+            expect(render(options.component)).toContain(
+                'Submissions developer-1',
+            )
+        },
+    )
+
+    it('sends an ineligible account to the public apps page', async () => {
+        await expect(
+            route('/_authenticated/user/app-submissions').beforeLoad!(args({})),
+        ).rejects.toMatchObject({ to: '/apps' })
+    })
+
+    it('replaces the old admin submission URLs with their canonical routes', () => {
+        const indexRoute = route('/_authenticated/admin/app-submissions')
+        expect(() => indexRoute.beforeLoad!(args({}))).toThrow(
+            expect.objectContaining({
+                to: '/user/app-submissions',
+                replace: true,
+            }),
+        )
+
+        const editorRoute = route(
+            '/_authenticated/admin/app-submissions_/$appId',
+        )
+        expect(() => editorRoute.beforeLoad!(args({ appId }))).toThrow(
+            expect.objectContaining({
+                to: '/user/app-submissions/$appId',
+                params: { appId },
+                replace: true,
+            }),
+        )
+        expect(() =>
+            editorRoute.beforeLoad!(args({ appId: '../admin' })),
+        ).toThrow('Not found')
+    })
+})
+
 describe('app review route', () => {
     it('provides the signed-in reviewer as actor for the review queue', async () => {
         const options = route('/_authenticated/admin/app-reviews')
@@ -312,19 +387,27 @@ describe('app review route', () => {
         expect(options.errorComponent).toBe(RouteErrorComponent)
     })
 
-    it('exposes assignment controls to an administrator with the namespace permission', async () => {
-        authenticate.mockResolvedValue({
-            user: { id: 'admin-1' },
-            permissions: [
-                PERMISSIONS.ADMIN_SUPER_USER,
-                PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
-                PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE,
-            ],
-        })
-        await expect(
-            route('/_authenticated/admin/app-reviews').beforeLoad!(args({})),
-        ).resolves.toEqual({ actorId: 'admin-1', canAssignOfficial: true })
-    })
+    it.each([
+        ['staff', true],
+        ['public', false],
+    ] as const)(
+        'checks the %s account type before exposing assignment controls',
+        async (accountType, canAssignOfficial) => {
+            authenticate.mockResolvedValue({
+                user: { id: 'admin-1', accountType },
+                permissions: [
+                    PERMISSIONS.ADMIN_SUPER_USER,
+                    PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
+                    PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE,
+                ],
+            })
+            await expect(
+                route('/_authenticated/admin/app-reviews').beforeLoad!(
+                    args({}),
+                ),
+            ).resolves.toEqual({ actorId: 'admin-1', canAssignOfficial })
+        },
+    )
 
     it('sends visitors without a user back to the login', async () => {
         authenticate.mockResolvedValue({ user: null, permissions: [] })
