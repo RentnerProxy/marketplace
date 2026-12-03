@@ -123,8 +123,10 @@ export function RouteErrorComponent(props: ErrorComponentProps) {
                     <div className="flex flex-col gap-3 border-t border-border-dark pt-5 sm:flex-row">
                         <button
                             type="button"
-                            onClick={props.reset}
-                            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-red-600 px-6 py-3 font-semibold text-white transition-colors hover:bg-red-500 sm:w-auto"
+                            onClick={handler.handleRetry}
+                            disabled={state.isRetrying}
+                            aria-busy={state.isRetrying}
+                            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-red-600 px-6 py-3 font-semibold text-white transition-colors enabled:hover:bg-red-500 disabled:cursor-wait disabled:opacity-70 sm:w-auto"
                         >
                             <RotateCcw size={18} />
                             {t('shared.routeError.retry')}
