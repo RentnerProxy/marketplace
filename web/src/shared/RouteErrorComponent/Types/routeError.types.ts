@@ -9,10 +9,12 @@ export type RouteErrorLogicReturn = {
         copied: boolean
         details: RouteErrorDetails
         isTechnicalDetailsOpen: boolean
+        isRetrying: boolean
     }
     handler: {
         handleCopyTechnicalDetails: () => Promise<void>
         handleReload: () => void
+        handleRetry: () => Promise<void>
     }
     setter: {
         setIsTechnicalDetailsOpen: (value: boolean) => void
