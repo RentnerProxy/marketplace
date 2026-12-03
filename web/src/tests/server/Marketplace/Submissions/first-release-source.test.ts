@@ -224,6 +224,19 @@ test('pins the exact release and prefers the root template config over a generat
     ])
 })
 
+test('requires a module preview to use the same release commit as its path list', async () => {
+    const { calls } = mockGitHub()
+    await expect(
+        getFirstReleaseSourceService(
+            claim,
+            releaseId,
+            'apps/web',
+            'f'.repeat(40),
+        ),
+    ).rejects.toThrow('releaseChanged')
+    expect(calls.at(-1)).toBe('/git/ref/tags/' + tag)
+})
+
 test('offers only matching valid modules and requires a choice for multiple modules', async () => {
     mockGitHub([
         file('apps/rust/app.config.json', 'c', config),

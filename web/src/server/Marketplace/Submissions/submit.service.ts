@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
+import type { z } from 'zod'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { db } from '@/db'
 import {
     marketplaceRepositoryClaims as claims,
     marketplaceSubmissions as submissions,
 } from '@/db/schema.ts'
+import type { firstReleaseSubmissionInput } from '@/features/Marketplace/validation.ts'
 import type {
     AutomaticRelease,
     SubmissionInput,
@@ -117,24 +119,37 @@ export async function submitCandidateService(
     return writeManualCandidate(request, claim)
 }
 
+type FirstReleaseRequest = z.output<typeof firstReleaseSubmissionInput>
+type FirstReleaseSelection = Pick<FirstReleaseRequest, 'releaseId' | 'official'>
+
 export function writeFirstReleaseCandidate(
     request: SubmissionInput,
     claim: typeof claims.$inferSelect,
-    official: boolean,
+    firstRelease: FirstReleaseSelection,
 ) {
-    return writeManualCandidate(request, claim, { official })
+    return writeManualCandidate(
+        { ...request, initialReleaseId: firstRelease.releaseId },
+        claim,
+        firstRelease,
+    )
 }
 
 function writeManualCandidate(
     request: SubmissionInput,
     claim: typeof claims.$inferSelect,
-    firstRelease?: { official: boolean },
+    firstRelease?: FirstReleaseSelection,
 ) {
     const actor = claim.submitterId
     return auditedSubmissionWrite(actor, async (tx) => {
         await requireMarketplaceSubmissionMutationService(tx, actor)
         await lockAppAutoUpdates(tx, request.appId)
-        const duplicate = await findRequest(request, actor, tx)
+        const duplicate = firstRelease
+            ? await findFirstReleaseRequest(
+                  { ...request, ...firstRelease },
+                  actor,
+                  tx,
+              )
+            : await findRequest(request, actor, tx)
         if (duplicate) return { result: duplicate }
 
         if (firstRelease) await assertInitialReleaseAvailable(tx, request.appId)
@@ -196,10 +211,28 @@ async function findRequest(
     return { id: row.id }
 }
 
-export async function readSubmittedRequest(
-    requestId: string,
+export async function findFirstReleaseRequest(
+    input: FirstReleaseRequest,
     actor: string,
     reader: Pick<typeof db, 'select'> = db,
+) {
+    const row = await readSubmittedRequest(input.requestId, actor, reader)
+    if (!row) return null
+    if (
+        row.request.claimId !== input.claimId ||
+        row.request.commit !== input.commit ||
+        row.request.path !== input.path ||
+        row.request.initialReleaseId !== input.releaseId ||
+        (input.official && row.namespaceRevision === null)
+    )
+        throw new SubmissionConflictError()
+    return { id: row.id }
+}
+
+async function readSubmittedRequest(
+    requestId: string,
+    actor: string,
+    reader: Pick<typeof db, 'select'>,
 ) {
     const [row] = await reader
         .select({
@@ -293,10 +326,12 @@ export function admitAutomaticCandidateService(
             .limit(1)
         if (active) return { result: 'deferred' }
 
+        const { initialReleaseId: _initialReleaseId, ...request } =
+            current.request
         const inserted = await insertCandidate(
             tx,
             {
-                ...current.request,
+                ...request,
                 requestId: randomUUID(),
                 commit: automaticRelease.commit,
                 version,

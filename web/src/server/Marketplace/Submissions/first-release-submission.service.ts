@@ -13,12 +13,9 @@ import {
 } from './first-release-source.service.ts'
 import { candidateBuildsConfigured } from './github-credentials.service.ts'
 import { readOfficialAssignment } from './namespace.service.ts'
+import { readClaim } from './submission-store.service.ts'
 import {
-    readClaim,
-    SubmissionConflictError,
-} from './submission-store.service.ts'
-import {
-    readSubmittedRequest,
+    findFirstReleaseRequest,
     writeFirstReleaseCandidate,
 } from './submit.service.ts'
 
@@ -39,6 +36,7 @@ export async function getFirstReleasePreviewService(
         claim,
         input.releaseId,
         input.path,
+        input.expectedCommit,
     )
     if (!release.module) return { ...release, module: null }
 
@@ -75,25 +73,16 @@ export async function submitFirstReleaseService(
     actor: string,
 ) {
     // A retry can recover a committed submission even if GitHub is now unavailable.
-    const existing = await readSubmittedRequest(input.requestId, actor)
-    if (existing) {
-        if (
-            existing.request.claimId !== input.claimId ||
-            existing.request.commit !== input.commit ||
-            existing.request.path !== input.path ||
-            (input.official && existing.namespaceRevision === null)
-        )
-            throw new SubmissionConflictError()
-        return { id: existing.id }
-    }
+    const existing = await findFirstReleaseRequest(input, actor)
+    if (existing) return existing
     if (!candidateBuildsConfigured()) throw new Error('buildsUnavailable')
     const claim = await readClaim(input.claimId, actor)
     const release = await getFirstReleaseSourceService(
         claim,
         input.releaseId,
         input.path,
+        input.commit,
     )
-    if (release.commit !== input.commit) throw new Error('releaseChanged')
     if (!release.module) throw new Error('releaseMetadataUnavailable')
 
     const request = submitInput.parse({
@@ -104,5 +93,8 @@ export async function submitFirstReleaseService(
         targets: pipeline.targets,
         publisherName: claim.repository.split('/')[0],
     })
-    return writeFirstReleaseCandidate(request, claim, input.official)
+    return writeFirstReleaseCandidate(request, claim, {
+        releaseId: input.releaseId,
+        official: input.official,
+    })
 }

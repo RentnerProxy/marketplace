@@ -60,6 +60,7 @@ export async function getFirstReleaseSourceService(
     claim: Claim,
     releaseId: string,
     path?: string,
+    expectedCommit?: string,
 ) {
     if (!githubId.safeParse(releaseId).success)
         throw new Error('releaseUnavailable')
@@ -78,6 +79,8 @@ export async function getFirstReleaseSourceService(
     if (!pinned) throw new Error('releaseUnavailable')
     const { commit, tag } = pinned.release
     const { version } = pinned
+    if (expectedCommit !== undefined && commit !== expectedCommit)
+        throw new Error('releaseChanged')
 
     const base = '/repos/' + claim.repository + '/git'
     try {

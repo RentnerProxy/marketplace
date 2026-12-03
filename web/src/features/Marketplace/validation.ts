@@ -39,18 +39,22 @@ export const firstReleaseChoicesInput = z.strictObject({ claimId: id })
 export const firstReleaseSourceInput = firstReleaseChoicesInput.extend({
     releaseId: githubId,
     path: sourcePath.optional(),
+    expectedCommit: commit.optional(),
 })
-export const firstReleaseSubmissionInput = firstReleaseSourceInput.extend({
-    requestId: id,
-    path: sourcePath,
-    commit,
-    official: z.boolean(),
-})
+export const firstReleaseSubmissionInput = firstReleaseSourceInput
+    .omit({ expectedCommit: true })
+    .extend({
+        requestId: id,
+        path: sourcePath,
+        commit,
+        official: z.boolean(),
+    })
 
 export const submitInput = z
     .strictObject({
         requestId: id,
         claimId: id,
+        initialReleaseId: githubId.optional(),
         commit,
         path: sourcePath,
         appId,

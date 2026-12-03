@@ -25,6 +25,7 @@ const pending: Array<Promise<unknown>> = []
 const toastSuccess = vi.fn()
 const toastError = vi.fn()
 const refetch = vi.fn(async (_queryKey: unknown[]) => {})
+const refetchQueries = vi.fn(async (_filters: { queryKey: unknown[] }) => {})
 const handlers = {
     createSubmissionHandler: vi.fn(async (_input: unknown) => ({})),
     getFirstReleaseChoicesHandler: vi.fn(async (_input: unknown) => ({})),
@@ -84,7 +85,10 @@ vi.mock('@tanstack/react-query', () => ({
             refetch: () => refetch(options.queryKey),
         }
     },
-    useQueryClient: () => ({ invalidateQueries: vi.fn(async () => {}) }),
+    useQueryClient: () => ({
+        invalidateQueries: vi.fn(async () => {}),
+        refetchQueries,
+    }),
     useMutation: <Input>(options: MutationOptions<Input>) => ({
         isPending: false,
         mutate(input: Input) {
@@ -215,7 +219,12 @@ describe('first release submission logic', () => {
         const signal = new AbortController().signal
         await queries.get('module')?.queryFn({ signal })
         expect(handlers.getFirstReleaseSourceHandler).toHaveBeenCalledWith({
-            data: { claimId, releaseId: first.id, path: monitor.path },
+            data: {
+                claimId,
+                releaseId: first.id,
+                path: monitor.path,
+                expectedCommit: commit,
+            },
             signal,
         })
         setResult('module', { commit, module: monitor })
@@ -302,7 +311,7 @@ describe('first release submission logic', () => {
         })
     })
 
-    it('refetches the same source after an administrator changes an existing assignment', async () => {
+    it('refetches every cached release source for the current check after an assignment changes', async () => {
         checkRelease(null)
         render('admin').handler.handlePathChange(monitor.path)
         render('admin')
@@ -317,7 +326,33 @@ describe('first release submission logic', () => {
         const { state, handler } = render('admin')
         expect(state.canSubmit).toBe(false)
         await handler.handleAssignmentChange()
-        expect(refetch).toHaveBeenCalledWith(queries.get('module')?.queryKey)
+        expect(refetchQueries).toHaveBeenCalledWith({
+            queryKey: queries.get('release')?.queryKey.slice(0, -1),
+        })
+        expect(refetch).not.toHaveBeenCalled()
         expect(render('admin').state.modulePath).toBe(monitor.path)
+    })
+
+    it('clears a module selection when a refreshed release points to a different commit', () => {
+        checkRelease(null)
+        render().handler.handlePathChange(monitor.path)
+        render()
+        setResult('module', new Error('releaseChanged'))
+        expect(render().state.discoveryError).toBe(
+            'submissions.feedback.releaseChanged',
+        )
+        expect(render().state.canSubmit).toBe(false)
+
+        setResult('release', {
+            commit: 'a'.repeat(40),
+            module: null,
+            modulePaths: ['apps/dns', 'apps/docker'],
+        })
+        expect(render().state.modulePath).toBe('')
+        expect(render().state.moduleOptions.map(({ value }) => value)).toEqual([
+            'apps/dns',
+            'apps/docker',
+        ])
+        expect(queries.get('module')?.enabled).toBe(false)
     })
 })

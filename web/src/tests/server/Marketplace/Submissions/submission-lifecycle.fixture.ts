@@ -1558,6 +1558,7 @@ export async function exerciseSubmissionLifecycle() {
             request: {
                 appId: onboardingAppId,
                 commit: onboarding.commit,
+                initialReleaseId: onboarding.releaseId,
                 publisherName: 'RentnerProxy',
                 display: appConfig.display,
             },
@@ -1573,15 +1574,60 @@ export async function exerciseSubmissionLifecycle() {
             requestId: crypto.randomUUID(),
             version: '9000.1.0',
         }
+        const nextRelease = { releaseId: '92536', official: false }
         await expect(
-            writeFirstReleaseCandidate(laterVersion, staffClaimRow, false),
+            writeFirstReleaseCandidate(
+                laterVersion,
+                staffClaimRow,
+                nextRelease,
+            ),
         ).rejects.toThrow('initialReleaseInReview')
+
+        const ordinary = {
+            ...submitted.request,
+            appId: staffClaim.namespace + '.ordinary',
+            requestId: crypto.randomUUID(),
+        }
+        submissionsCreated.push(ordinary.requestId)
+        const ordinaryRelease = {
+            releaseId: onboarding.releaseId,
+            official: false,
+        }
+        await writeFirstReleaseCandidate(
+            ordinary,
+            staffClaimRow,
+            ordinaryRelease,
+        )
+        await expect(
+            writeFirstReleaseCandidate(ordinary, staffClaimRow, {
+                ...ordinaryRelease,
+                official: true,
+            }),
+        ).rejects.toThrow('submissionConflict')
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, requestId: ordinary.requestId },
+                staff,
+            ),
+        ).rejects.toThrow('submissionConflict')
 
         // An accepted request remains identifiable while the source cannot be read.
         onboardingConfig = undefined
         await expect(
             submitFirstReleaseService(onboarding, staff),
         ).resolves.toEqual({ id: submitted.id })
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, official: false },
+                staff,
+            ),
+        ).resolves.toEqual({ id: submitted.id })
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, releaseId: '92534' },
+                staff,
+            ),
+        ).rejects.toThrow('submissionConflict')
         fixture = await fixtureCandidate(submitted, staffClaimRow, '9004')
         const reviewed = fixture.receipt.candidate
         await db
@@ -1634,7 +1680,11 @@ export async function exerciseSubmissionLifecycle() {
             })
             .where(eq(marketplaceSubmissions.id, submitted.id))
         await expect(
-            writeFirstReleaseCandidate(laterVersion, staffClaimRow, false),
+            writeFirstReleaseCandidate(
+                laterVersion,
+                staffClaimRow,
+                nextRelease,
+            ),
         ).rejects.toThrow('initialReleasePublished')
     } finally {
         fetchMock.mockRestore()

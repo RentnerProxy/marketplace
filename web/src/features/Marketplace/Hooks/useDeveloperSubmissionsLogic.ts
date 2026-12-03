@@ -32,6 +32,8 @@ function discoveryErrorKey(error: Error | null): TranslationKey | null {
             return 'submissions.feedback.releaseUnavailable'
         case 'releaseMetadataUnavailable':
             return 'submissions.feedback.releaseMetadataUnavailable'
+        case 'releaseChanged':
+            return 'submissions.feedback.releaseChanged'
         default:
             return 'submissions.loadError'
     }
@@ -48,7 +50,10 @@ export function useDeveloperSubmissionsLogic(
         null,
     )
     const [releaseSelection, setReleaseSelection] = useState('')
-    const [path, setPath] = useState<string>()
+    const [pathSelection, setPathSelection] = useState<{
+        path: string
+        commit: string
+    }>()
     const [official, setOfficial] = useState(false)
     const attempt = useRef<{ fingerprint: string; id: string }>(null)
     const feedback = useSubmissionFeedback()
@@ -92,14 +97,24 @@ export function useDeveloperSubmissionsLogic(
                 signal,
             }),
     })
+    const previewCommit = releaseSource.data?.commit
+    const path =
+        pathSelection?.commit === previewCommit
+            ? pathSelection?.path
+            : undefined
     const hasModuleSelection = releaseSource.isSuccess && path !== undefined
     const moduleSource = useQuery({
         ...manualDiscovery,
-        queryKey: [...releaseSourceKey, path],
+        queryKey: [...releaseSourceKey, path, previewCommit],
         enabled: hasRelease && hasModuleSelection,
         queryFn: ({ signal }) =>
             getFirstReleaseSourceHandler({
-                data: { claimId, releaseId, path },
+                data: {
+                    claimId,
+                    releaseId,
+                    path,
+                    expectedCommit: previewCommit,
+                },
                 signal,
             }),
     })
@@ -130,7 +145,7 @@ export function useDeveloperSubmissionsLogic(
 
     function resetRelease() {
         setReleaseSelection('')
-        setPath(undefined)
+        setPathSelection(undefined)
         setOfficial(false)
     }
 
@@ -211,17 +226,18 @@ export function useDeveloperSubmissionsLogic(
 
     function handleReleaseChange(id: string) {
         setReleaseSelection(id)
-        setPath(undefined)
+        setPathSelection(undefined)
         setOfficial(false)
     }
 
     function handlePathChange(next: string) {
-        setPath(next)
+        if (!previewCommit) return
+        setPathSelection({ path: next, commit: previewCommit })
         setOfficial(false)
     }
 
     async function handleAssignmentChange() {
-        await source.refetch()
+        await client.refetchQueries({ queryKey: [...discoveryKey, 'source'] })
     }
 
     function submitCandidate(event: SubmitEvent<HTMLFormElement>) {
