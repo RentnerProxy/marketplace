@@ -23,6 +23,14 @@
             "workflowHint": "Tras publicar la primera versión en Marketplace, el flujo de trabajo de GitHub Actions puede avisar a Marketplace de las siguientes versiones."
         },
         "title": "Enviar apps",
+        "appWithdrawal": {
+            "action": "Retirar del catálogo",
+            "pending": "Retirada pendiente",
+            "withdrawn": "Retirada del catálogo",
+            "question": "¿Retirar del catálogo todas las versiones de {{appId}}?",
+            "impact": "Cuando la retirada aparezca en el catálogo de aplicaciones firmado, el catálogo dejará de ofrecer nuevas instalaciones y actualizaciones de esta aplicación. Las instalaciones existentes se mantendrán.",
+            "requesting": "Solicitando la retirada…"
+        },
         "autoUpdates": {
             "title": "Actualizaciones automáticas",
             "enabled": "Las versiones que cumplan los requisitos se pueden actualizar automáticamente.",

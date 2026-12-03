@@ -16,6 +16,10 @@ import {
     type catalogPublicationRequest,
     type catalogPublicationWork,
 } from '@/lib/Marketplace/catalogPublication.ts'
+import {
+    maintainerWithdrawalVersion,
+    type CatalogWithdrawalRequest,
+} from '@/lib/Marketplace/catalogWithdrawal.ts'
 import { sealCandidate } from '../../../../../.github/scripts/ci/app-candidates/evidence.ts'
 import { withCandidateBundle } from '../../../../../.github/scripts/release/app-catalog/artifact.ts'
 import {
@@ -563,6 +567,7 @@ async function publicationFixture(
         }
     })
     const events: string[] = []
+    const withdrawals: CatalogWithdrawalRequest[] = []
     const publicReleases = new Set<string>()
     const drafts = new Set<string>()
     const deferrals: number[] = []
@@ -651,6 +656,7 @@ async function publicationFixture(
         if (faults.marketplace) throw new Error('simulated Marketplace outage')
         if (input.operation === 'queue')
             return {
+                withdrawals,
                 items: approvals
                     .filter(({ approval }) => !awaitingStaff.has(approval.id))
                     .filter(
@@ -676,6 +682,20 @@ async function publicationFixture(
                                   : 'recover',
                     })),
             }
+        if (input.operation === 'confirmWithdrawal') {
+            const state = storedState()
+            expect(input.catalogRevision).toBe(state.catalog.revision)
+            expect(state.catalog.revocations).toContainEqual({
+                appId: input.appId,
+                version: maintainerWithdrawalVersion,
+                revokedAt: input.requestedAt,
+                reason: 'withdrawn',
+            })
+            if (faults.receipt)
+                throw new Error('simulated lost withdrawal receipt')
+            events.push('withdrawn:' + input.appId)
+            return { status: 'withdrawn' }
+        }
         const work = approvals.find(
             ({ approval }) => approval.id === input.submissionId,
         )!
@@ -802,6 +822,7 @@ async function publicationFixture(
         events,
         faults,
         deferrals,
+        withdrawals,
         approvals,
         catalog,
         timestampExpiry: () =>
@@ -817,6 +838,48 @@ async function publicationFixture(
         },
     }
 }
+
+test('signs an app withdrawal and can retry the receipt without replacing release data', async () => {
+    const fixture = await publicationFixture(['1.0.0'])
+    await publishCatalogQueue(fixture.options)
+    const released = fixture.catalog()
+    const { appId } = released.releases[0]!
+    const requestedAt = new Date().toISOString()
+    fixture.withdrawals.push({ appId, requestedAt })
+    fixture.faults.receipt = true
+    await expectFailure(
+        publishCatalogQueue(fixture.options),
+        'lost withdrawal receipt',
+    )
+    const withdrawn = fixture.catalog()
+    expect(withdrawn.revision).toBe(released.revision + 1)
+    expect(withdrawn.releases).toEqual(released.releases)
+    expect(withdrawn.revocations).toEqual([
+        {
+            appId,
+            version: maintainerWithdrawalVersion,
+            revokedAt: requestedAt,
+            reason: 'withdrawn',
+        },
+    ])
+    fixture.faults.receipt = false
+    await publishCatalogQueue(fixture.options)
+    expect(fixture.catalog()).toEqual(withdrawn)
+    expect(fixture.events).toContain('withdrawn:' + appId)
+
+    fixture.withdrawals.splice(0, 1, {
+        appId,
+        requestedAt: new Date(Date.parse(requestedAt) + 60_000).toISOString(),
+    })
+    await expectFailure(
+        publishCatalogQueue(fixture.options),
+        'identity is already in use',
+    )
+    expect(fixture.catalog()).toEqual(withdrawn)
+    expect(
+        fixture.events.filter((event) => event === 'withdrawn:' + appId),
+    ).toHaveLength(1)
+})
 
 test('requires a current signed release before publishing an automatic update', async () => {
     const fixture = await publicationFixture(['1.0.0', '2.0.0'])

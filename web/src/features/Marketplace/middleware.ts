@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { RATE_LIMITS } from '@/config/security.config.ts'
 import { requireMarketplaceAccountAccessService } from '@/server/Marketplace/account-access.service.ts'
+import { requestAppWithdrawalService } from '@/server/Marketplace/Submissions/app-withdrawal.service.ts'
 import {
     getAppAutoUpdateStatusService,
     setAppAutoUpdatesPausedService,
@@ -29,6 +30,7 @@ import { enforceRateLimit } from '@/server/RateLimit/rateLimit.service.ts'
 import { assertSameOriginRequest } from '@/server/Request/sameOrigin.service.ts'
 import {
     appAutoUpdateInput,
+    appWithdrawalInput,
     claimInput,
     decisionInput,
     detailInput,
@@ -122,6 +124,13 @@ export const withdrawSubmissionHandler = createServerFn({ method: 'POST' })
     .handler(async ({ data }) => {
         const actor = await mutationAccess('submit', 'withdraw')
         return stopSubmissionService(data, actor, 'withdrawn')
+    })
+
+export const requestAppWithdrawalHandler = createServerFn({ method: 'POST' })
+    .validator((value: unknown) => appWithdrawalInput.parse(value))
+    .handler(async ({ data }) => {
+        const actor = await mutationAccess('submit', 'app-withdrawal')
+        return requestAppWithdrawalService(data.appId, actor)
     })
 
 export const getReviewSubmissionsHandler = createServerFn({ method: 'GET' })

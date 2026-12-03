@@ -42,7 +42,7 @@ export function fixtureRequest(claimId: string, version = '1.2.3') {
 
 export function fixtureClaim(
     id = crypto.randomUUID(),
-    submitterId = crypto.randomUUID(),
+    submitterId: string = crypto.randomUUID(),
 ) {
     return {
         id,

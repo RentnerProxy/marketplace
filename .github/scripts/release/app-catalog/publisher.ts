@@ -9,6 +9,12 @@ import {
     type catalogPublicationWork,
     type publicationHandoff,
 } from '../../../../web/src/lib/Marketplace/catalogPublication.ts'
+import {
+    findCatalogAppWithdrawal,
+    maintainerWithdrawalVersion,
+    withCatalogWithdrawal,
+    type CatalogWithdrawalRequest,
+} from '../../../../web/src/lib/Marketplace/catalogWithdrawal.ts'
 import { runAppPipeline } from '../../native-tools.ts'
 import type { CatalogCore, TrustedCatalog } from './catalog-core.ts'
 import type { createDistribution } from './distribution.ts'
@@ -178,9 +184,18 @@ async function promoteVerifiedMetadata(
 
 export async function publishCatalogQueue(options: PublisherOptions) {
     const { distribution, marketplace, run, root, core } = options
-    const { items } = await marketplace({ operation: 'queue' })
+    const { items, withdrawals } = await marketplace({ operation: 'queue' })
     const deadline = Date.now() + 12 * 60_000
     const failures: unknown[] = []
+    for (const withdrawal of withdrawals ?? []) {
+        if (Date.now() >= deadline) break
+        try {
+            // oxlint-disable-next-line no-await-in-loop -- Keep each catalog promotion ordered.
+            await publishWithdrawal(withdrawal)
+        } catch (error) {
+            failures.push(error)
+        }
+    }
     for (const item of items) {
         // Process from the newest persisted catalog in serial order.
         if (Date.now() >= deadline) break
@@ -242,6 +257,35 @@ export async function publishCatalogQueue(options: PublisherOptions) {
         return work
     }
 
+    async function publishWithdrawal(withdrawal: CatalogWithdrawalRequest) {
+        const head = await distribution.head()
+        const trusted = await loadDistributionCatalog(
+            core,
+            distribution,
+            root,
+            head,
+        )
+        const next = withCatalogWithdrawal(trusted.catalog, withdrawal)
+        const verified =
+            next === trusted.catalog
+                ? trusted
+                : (await promote(next, head, await core.update(trusted, next)))
+                      .verified
+        const signed = findCatalogAppWithdrawal(
+            verified.catalog,
+            withdrawal.appId,
+        )
+        if (signed?.revokedAt !== withdrawal.requestedAt)
+            throw new Error(
+                'Verified catalog differs from the app withdrawal request',
+            )
+        await marketplace({
+            operation: 'confirmWithdrawal',
+            ...withdrawal,
+            catalogRevision: verified.catalog.revision,
+        })
+    }
+
     async function processItem(identity: Identity, observe: ObserveWork) {
         const work = await getWork(identity, observe)
         const head = await distribution.head()
@@ -252,6 +296,10 @@ export async function publishCatalogQueue(options: PublisherOptions) {
             head,
         )
         const release = work.approval.candidate.release
+        if (work.stoppedByAppWithdrawal) {
+            await reconcileAppWithdrawal(identity, work, trusted, head, observe)
+            return
+        }
         const action = await runAppPipeline<PublicationAction>(
             'publication-plan',
             { catalog: trusted.catalog, work },
@@ -317,6 +365,54 @@ export async function publishCatalogQueue(options: PublisherOptions) {
         })
     }
 
+    async function reconcileAppWithdrawal(
+        identity: Identity,
+        work: Work,
+        trusted: TrustedCatalog,
+        head: string,
+        observe: ObserveWork,
+    ) {
+        if (!work.run)
+            throw new Error('Stopped publication requires a prior run')
+        const previousRun = { runId: work.run.runId, attempt: work.run.attempt }
+        const release = work.approval.candidate.release
+        const listed = trusted.catalog.releases.find(
+            (entry) =>
+                entry.appId === release.appId &&
+                entry.version === release.version,
+        )
+        if (listed) {
+            if (!isDeepStrictEqual(listed, release))
+                throw new Error(
+                    'Stopped publication differs from its signed release',
+                )
+            await distribution.verifyRelease(release)
+            await recordPublication(
+                identity,
+                release,
+                trusted,
+                head,
+                observe,
+                previousRun,
+            )
+            return
+        }
+        if ((await distribution.inspectRelease(release)) === 'draft') {
+            await distribution.discardUnpublishedDraft(release, async () => {
+                await marketplace({
+                    operation: 'authorizeDraftCleanup',
+                    ...identity,
+                    previousRun,
+                })
+            })
+        }
+        await marketplace({
+            operation: 'neverPromoted',
+            ...identity,
+            previousRun,
+        })
+    }
+
     async function publish(
         identity: Identity,
         work: Work,
@@ -330,6 +426,13 @@ export async function publishCatalogQueue(options: PublisherOptions) {
     ) {
         const { approval, bundle, evidence } = work
         const { release } = approval.candidate
+        if (
+            release.version === maintainerWithdrawalVersion ||
+            findCatalogAppWithdrawal(trusted.catalog, release.appId)
+        )
+            throw new Error(
+                'Catalog publication is unavailable for this release',
+            )
         const handoff = { approval, bundle, evidence }
         const automatic = approval.actorId === automaticCatalogApprovalActorId
         const automaticRightsVerified =

@@ -4,8 +4,13 @@ import {
     RateLimitError,
 } from '@/server/RateLimit/rateLimit.service.ts'
 import { catalogPublicationRequest } from '@/lib/Marketplace/catalogPublication.ts'
+import { catalogWithdrawalCapabilityHeader } from '@/lib/Marketplace/catalogWithdrawal.ts'
 import { readBoundedJsonRequest } from '@/server/Request/boundedJson.service.ts'
 import { ContractError } from '@rentnerproxy/app-contracts'
+import {
+    confirmAppWithdrawalService,
+    listPendingAppWithdrawalsService,
+} from './app-withdrawal.service.ts'
 import { InvalidCandidateError } from './candidate-run.service.ts'
 import { RepositoryOwnershipError } from './ownership.service.ts'
 import {
@@ -70,11 +75,24 @@ export async function handleCatalogPublicationRequest({
             includeClientIp: false,
         })
         const input = parsed.data
+        const includeAppWithdrawals =
+            request.headers.get(catalogWithdrawalCapabilityHeader) === '1'
         if (input.operation === 'queue') {
+            if (!includeAppWithdrawals)
+                return privateResponse({
+                    items: await listCatalogPublicationWorkService(false),
+                })
+            const [items, withdrawals] = await Promise.all([
+                listCatalogPublicationWorkService(),
+                listPendingAppWithdrawalsService(),
+            ])
             return privateResponse({
-                items: await listCatalogPublicationWorkService(),
+                items,
+                ...(withdrawals.length && { withdrawals }),
             })
         }
+        if (input.operation === 'confirmWithdrawal')
+            return privateResponse(await confirmAppWithdrawalService(input))
         const identity = {
             submissionId: input.submissionId,
             approvalRevision: input.approvalRevision,
@@ -91,10 +109,12 @@ export async function handleCatalogPublicationRequest({
                 return privateResponse({
                     status: await authorizeDraftCleanupService(input),
                 })
-            case 'get':
-                return privateResponse(
-                    await getCatalogPublicationWorkService(identity),
-                )
+            case 'get': {
+                const work = await getCatalogPublicationWorkService(identity)
+                if (work.stoppedByAppWithdrawal && !includeAppWithdrawals)
+                    return marketplaceAutomationRefusal()
+                return privateResponse(work)
+            }
             case 'authorize':
                 return privateResponse(
                     await authorizePublicationAttemptService({

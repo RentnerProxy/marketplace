@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+    bigint,
     check,
     boolean,
     customType,
@@ -137,6 +138,25 @@ export const marketplaceAppAutoUpdates = appSchema.table(
         paused: boolean('paused').default(false).notNull(),
         nextPollAt: timestamp('next_poll_at', { withTimezone: true }),
     },
+)
+
+export const marketplaceAppWithdrawals = appSchema.table(
+    'marketplace_app_withdrawals',
+    {
+        appId: varchar('app_id', { length: 97 }).primaryKey(),
+        claimId: uuid('claim_id')
+            .notNull()
+            .references(() => marketplaceRepositoryClaims.id),
+        requestedAt: timestamp('requested_at', {
+            withTimezone: true,
+        }).notNull(),
+        catalogRevision: bigint('catalog_revision', { mode: 'number' }),
+    },
+    (table) => [
+        index('marketplace_app_withdrawal_pending_idx')
+            .on(table.requestedAt, table.appId)
+            .where(sql`${table.catalogRevision} is null`),
+    ],
 )
 
 export const marketplaceSubmissions = appSchema.table(

@@ -87,6 +87,14 @@
         "removeAssignment": "Remove assignment",
         "noAssignment": "No repository assigned",
         "actionFailed": "Action failed",
+        "appWithdrawal": {
+            "action": "Withdraw from catalog",
+            "pending": "Withdrawal pending",
+            "withdrawn": "Withdrawn from catalog",
+            "question": "Withdraw all versions of {{appId}} from the catalog?",
+            "impact": "Once the withdrawal appears in the signed app catalog, the catalog will no longer offer new installs or updates for this app. Existing installations will remain in place.",
+            "requesting": "Requesting withdrawal…"
+        },
         "autoUpdates": {
             "title": "Automatic updates",
             "enabled": "Eligible releases can be published automatically.",

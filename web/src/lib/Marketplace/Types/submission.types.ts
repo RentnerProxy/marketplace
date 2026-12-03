@@ -54,6 +54,7 @@ export type SubmissionEvent = {
     actorId: string | null
     reason?: string
     failure?: SubmissionFailure
+    appWithdrawal?: true
     publicationRun?: PublicationRun
     previousPublicationRun?: PublicationRun
     revocation?: { catalogRevision: number; entry: CatalogRevocation }

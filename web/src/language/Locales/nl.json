@@ -23,6 +23,14 @@
             "workflowHint": "Na publicatie van de eerste release in Marketplace kan je GitHub Actions-workflow Marketplace op de hoogte stellen van volgende releases."
         },
         "title": "Apps indienen",
+        "appWithdrawal": {
+            "action": "Terugtrekken uit de catalogus",
+            "pending": "Terugtrekking in behandeling",
+            "withdrawn": "Teruggetrokken uit de catalogus",
+            "question": "Alle versies van {{appId}} terugtrekken uit de catalogus?",
+            "impact": "Zodra de terugtrekking in de ondertekende appcatalogus verschijnt, biedt de catalogus geen nieuwe installaties of updates voor deze app meer aan. Bestaande installaties blijven behouden.",
+            "requesting": "Terugtrekking wordt aangevraagd…"
+        },
         "autoUpdates": {
             "title": "Automatische updates",
             "enabled": "Geschikte releases kunnen automatisch worden bijgewerkt.",

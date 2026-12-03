@@ -23,6 +23,14 @@
             "workflowHint": "Po opublikowaniu pierwszego wydania w Marketplace przepływ pracy GitHub Actions może powiadamiać Marketplace o kolejnych wydaniach."
         },
         "title": "Zgłoś aplikacje",
+        "appWithdrawal": {
+            "action": "Wycofaj z katalogu",
+            "pending": "Oczekiwanie na wycofanie",
+            "withdrawn": "Wycofana z katalogu",
+            "question": "Wycofać z katalogu wszystkie wersje {{appId}}?",
+            "impact": "Po opublikowaniu informacji o wycofaniu w podpisanym katalogu aplikacji katalog przestanie oferować nowe instalacje i aktualizacje tej aplikacji. Dotychczasowe instalacje pozostaną na miejscu.",
+            "requesting": "Wysyłanie prośby o wycofanie…"
+        },
         "autoUpdates": {
             "title": "Automatyczne aktualizacje",
             "enabled": "Kwalifikujące się wydania mogą być aktualizowane automatycznie.",

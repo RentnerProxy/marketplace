@@ -14,6 +14,7 @@ import type {
     SubmissionInput,
 } from '@/lib/Marketplace/Types/submission.types.ts'
 import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts'
+import { maintainerWithdrawalVersion } from '@/lib/Marketplace/catalogWithdrawal.ts'
 import { requireMarketplaceSubmissionMutationService } from '../account-access.service.ts'
 import {
     appAutoUpdatesPaused,
@@ -33,11 +34,13 @@ import {
 } from './ownership.service.ts'
 import {
     auditedSubmissionWrite,
+    readAppWithdrawal,
     readClaim,
     submissionAudit,
     SubmissionConflictError,
     submissionEvent,
     type Submission,
+    withdrawableSubmissionStatuses,
 } from './submission-store.service.ts'
 
 function describeClaim(claim: typeof claims.$inferSelect) {
@@ -111,6 +114,11 @@ export async function submitCandidateService(
 ) {
     const existing = await findRequest(request, actor, db)
     if (existing) return existing
+    if (
+        request.version === maintainerWithdrawalVersion ||
+        (await readAppWithdrawal(request.appId))
+    )
+        throw new SubmissionConflictError()
 
     if (!candidateBuildsConfigured()) throw new Error('buildsUnavailable')
     const claim = await readClaim(request.claimId, actor)
@@ -151,6 +159,11 @@ function writeManualCandidate(
               )
             : await findRequest(request, actor, tx)
         if (duplicate) return { result: duplicate }
+        if (
+            request.version === maintainerWithdrawalVersion ||
+            (await readAppWithdrawal(request.appId, tx))
+        )
+            throw new SubmissionConflictError()
 
         if (firstRelease) await assertInitialReleaseAvailable(tx, request.appId)
 
@@ -186,13 +199,7 @@ async function assertInitialReleaseAvailable(
         .where(
             and(
                 eq(submissions.appId, appId),
-                inArray(submissions.status, [
-                    'submitted',
-                    'validating',
-                    'awaitingReview',
-                    'approved',
-                    'publishing',
-                ]),
+                inArray(submissions.status, withdrawableSubmissionStatuses),
             ),
         )
         .limit(1)
@@ -276,6 +283,11 @@ export function admitAutomaticCandidateService(
     return auditedSubmissionWrite<AutomaticAdmission>(null, async (tx) => {
         const { appId } = baseline
         await lockAppAutoUpdates(tx, appId)
+        if (
+            version === maintainerWithdrawalVersion ||
+            (await readAppWithdrawal(appId, tx))
+        )
+            return { result: 'settled' }
         const current = await currentPublishedSubmission(appId, tx)
         if (
             current?.claimId !== claim.id ||

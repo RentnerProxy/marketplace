@@ -23,9 +23,11 @@ import {
     changeSubmission,
     readClaim,
     readSubmission,
+    stopSubmission,
     SubmissionConflictError,
     submissionEvent,
     type Submission,
+    withdrawableSubmissionStatuses,
 } from './submission-store.service.ts'
 
 export async function checkCurrentCandidate(row: Submission, token: string) {
@@ -132,6 +134,7 @@ export async function decideCandidateService(
                 actor,
                 PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
             )
+            await lockAppAutoUpdates(tx, row.appId)
             const current = await readSubmission(row.id, undefined, tx)
             if (repeatedAction(current, input, status, actor))
                 return { result: current }
@@ -211,22 +214,15 @@ export async function stopSubmissionService(
             return { result: { id: row.id } }
         const allowed: SubmissionStatus[] =
             action === 'withdrawn'
-                ? [
-                      'submitted',
-                      'validating',
-                      'awaitingReview',
-                      'approved',
-                      'publishing',
-                  ]
+                ? withdrawableSubmissionStatuses
                 : ['approved', 'publishing', 'published']
         if (row.revision !== input.revision || !allowed.includes(row.status)) {
             throw new SubmissionConflictError()
         }
-        const changed = await changeSubmission(
+        const changed = await stopSubmission(
             tx,
             row,
             submissionEvent(row.revision + 1, action, actor, input.reason),
-            { nextCheckAt: null },
         )
         return { ...changed, result: { id: row.id } }
     })

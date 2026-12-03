@@ -7,6 +7,7 @@ import {
     getAppAutoUpdateStatusHandler,
     getDeveloperSubmissionHandler,
     getReviewSubmissionHandler,
+    requestAppWithdrawalHandler,
     reviewSubmissionHandler,
     revokeSubmissionHandler,
     setAppAutoUpdatesPausedHandler,
@@ -27,6 +28,8 @@ export function useSubmissionDetailsLogic(
 ) {
     const { language, t } = useTranslationStore()
     const [reason, setReason] = useState('')
+    const [withdrawalConfirmationAppId, setWithdrawalConfirmationAppId] =
+        useState<string | null>(null)
     const client = useQueryClient()
     const feedback = useSubmissionFeedback()
 
@@ -138,7 +141,38 @@ export function useSubmissionDetailsLogic(
             await autoUpdates.refetch()
         },
     })
-    const actionPending = action.isPending || updatePause.isPending
+    const withdrawal = useMutation({
+        mutationFn: (appId: string) =>
+            requestAppWithdrawalHandler({ data: { appId } }),
+        onSuccess: async ({ status: withdrawalStatus }) => {
+            setWithdrawalConfirmationAppId(null)
+            toast.success(t(`submissions.appWithdrawal.${withdrawalStatus}`), {
+                title: t('submissions.title'),
+            })
+            await client.invalidateQueries({
+                queryKey: ['marketplace-submissions', userId, mode],
+            })
+        },
+        onError: async (error) => {
+            setWithdrawalConfirmationAppId(null)
+            feedback.error(error)
+            await detail.refetch()
+        },
+    })
+    const catalogWithdrawal =
+        mode === 'developer' && current?.status === 'published'
+            ? current.appWithdrawal
+            : undefined
+    const appWithdrawal =
+        catalogWithdrawal === 'available' &&
+        withdrawal.variables === current?.request.appId
+            ? (withdrawal.data?.status ?? catalogWithdrawal)
+            : catalogWithdrawal
+    const withdrawalConfirmationOpen =
+        withdrawalConfirmationAppId !== null &&
+        withdrawalConfirmationAppId === current?.request.appId
+    const actionPending =
+        action.isPending || updatePause.isPending || withdrawal.isPending
 
     function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -156,6 +190,26 @@ export function useSubmissionDetailsLogic(
     function handleToggleAutoUpdates() {
         if (!reviewAppId || !updateStatus || actionPending) return
         updatePause.mutate({ appId: reviewAppId, paused: !updateStatus.paused })
+    }
+
+    function handleOpenWithdrawalConfirmation() {
+        if (current && appWithdrawal === 'available' && !actionPending)
+            setWithdrawalConfirmationAppId(current.request.appId)
+    }
+
+    function handleCloseWithdrawalConfirmation() {
+        if (!withdrawal.isPending) setWithdrawalConfirmationAppId(null)
+    }
+
+    function handleConfirmAppWithdrawal() {
+        if (
+            current &&
+            appWithdrawal === 'available' &&
+            withdrawalConfirmationOpen &&
+            !actionPending
+        ) {
+            withdrawal.mutate(current.request.appId)
+        }
     }
 
     async function handleCopyRegistrationId() {
@@ -181,6 +235,9 @@ export function useSubmissionDetailsLogic(
             canReview,
             canRevoke,
             canWithdraw,
+            appWithdrawal,
+            withdrawalConfirmationOpen,
+            withdrawalPending: withdrawal.isPending,
             language,
             actionPending,
             officialAppId,
@@ -191,6 +248,9 @@ export function useSubmissionDetailsLogic(
         handler: {
             handleSubmit,
             handleToggleAutoUpdates,
+            handleOpenWithdrawalConfirmation,
+            handleCloseWithdrawalConfirmation,
+            handleConfirmAppWithdrawal,
             handleCopyRegistrationId,
         },
     }
