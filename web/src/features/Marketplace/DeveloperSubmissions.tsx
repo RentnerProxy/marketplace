@@ -12,12 +12,13 @@ import type { DeveloperSubmissionsProps } from './Types/components.types.ts'
 
 export default function DeveloperSubmissions({
     userId,
-    area = 'user',
+    canAssignOfficial = false,
+    showOfficialProof = false,
 }: DeveloperSubmissionsProps) {
     const { t } = useTranslationStore()
     const { state, setter, handler } = useDeveloperSubmissionsLogic(
         userId,
-        area,
+        canAssignOfficial,
     )
     const { module } = state
 
@@ -89,7 +90,7 @@ export default function DeveloperSubmissions({
                                 namespace: state.selected.namespace,
                             })}
                         </p>
-                        {area === 'admin' && state.selected.official && (
+                        {showOfficialProof && state.selected.official && (
                             <p className="wrap-anywhere text-secondary-text">
                                 {t('submissions.firstRelease.officialProof', {
                                     id: state.selected.id,
@@ -279,7 +280,7 @@ export default function DeveloperSubmissions({
                         )}
                     </form>
                 )}
-                {area === 'admin' && module?.canManageOfficialAssignment && (
+                {canAssignOfficial && module?.canManageOfficialAssignment && (
                     <OfficialApps
                         key={module.appId}
                         userId={userId}
@@ -294,7 +295,7 @@ export default function DeveloperSubmissions({
                 title={t('submissions.steps.storeTitle')}
                 description={t('submissions.steps.storeDescription')}
             >
-                <EditableStoreApps area={area} />
+                <EditableStoreApps />
             </SubmissionStep>
 
             <SubmissionQueue mode="developer" userId={userId} />

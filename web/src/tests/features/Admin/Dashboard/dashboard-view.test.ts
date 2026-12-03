@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from 'bun:test'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { PERMISSIONS } from '@/config/permissions.config.ts'
 import {
     query,
     render,
@@ -83,19 +82,18 @@ it('replaces all stale status cards with unavailable indicators when the refresh
     expect(html).not.toContain('admin.dashboard.status.running')
 })
 
-it.each([
-    [[PERMISSIONS.ADMIN_DASHBOARD], false],
-    [[PERMISSIONS.ADMIN_DASHBOARD, PERMISSIONS.ADMIN_SUPER_USER], true],
-] as const)(
-    'shows the submission link for the allowed dashboard permissions %j',
-    (permissions, isVisible) => {
+it.each([false, true])(
+    'shows the canonical submission link when session eligibility is %s',
+    (canSubmitMarketplaceApps) => {
         query.mockImplementation((options) =>
             (options as { queryKey: ReadonlyArray<string> }).queryKey[0] ===
             'session'
-                ? { data: { permissions } }
+                ? { data: { canSubmitMarketplaceApps } }
                 : {},
         )
         const html = renderToStaticMarkup(render(AdminDashboard))
-        expect(html.includes('href="/admin/app-submissions"')).toBe(isVisible)
+        expect(html.includes('href="/user/app-submissions"')).toBe(
+            canSubmitMarketplaceApps,
+        )
     },
 )

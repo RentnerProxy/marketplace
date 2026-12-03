@@ -7,7 +7,10 @@ export function getVisibleNavigationItems(
     canSubmitMarketplaceApps = false,
 ): Array<AuthenticatedNavItem> {
     return navItems.flatMap((item) => {
-        if (item.requiresVerifiedDeveloper && !canSubmitMarketplaceApps) {
+        if (
+            item.requiresMarketplaceSubmissionAccess &&
+            !canSubmitMarketplaceApps
+        ) {
             return []
         }
         const visibleChildren = getVisibleNavigationItems(

@@ -130,25 +130,6 @@ describe('Route-Guards', function () {
         )
     })
 
-    it('requires the superuser permission for admin submissions', function () {
-        expect(() =>
-            redirectWhenMissingConfiguredPermission('/admin/app-submissions', [
-                PERMISSIONS.ADMIN_DASHBOARD,
-                PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
-            ]),
-        ).toThrow(
-            expect.objectContaining({
-                isRedirect: true,
-                to: '/admin/dashboard',
-            }),
-        )
-        expect(() =>
-            redirectWhenMissingConfiguredPermission('/admin/app-submissions', [
-                PERMISSIONS.ADMIN_SUPER_USER,
-            ]),
-        ).not.toThrow()
-    })
-
     it('ignoriert Routen ohne konfigurierte Permission', function () {
         expect(function () {
             redirectWhenMissingConfiguredPermission('/freie-route', [])

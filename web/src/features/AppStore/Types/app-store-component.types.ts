@@ -24,10 +24,7 @@ type CropState = {
 
 export type StoreEditorPageProps = {
     appId: string
-    returnTo?: '/user/app-submissions' | '/admin/app-submissions'
 }
-
-export type EditableStoreAppsProps = { area?: 'user' | 'admin' }
 
 export type StoreEditorPageLogicReturn = {
     state: { entry: StoreEntryEditor | null; isLoading: boolean }
