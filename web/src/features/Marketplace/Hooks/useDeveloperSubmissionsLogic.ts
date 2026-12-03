@@ -1,97 +1,159 @@
 import { useRef, useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CANDIDATE_PIPELINE } from '@/config/submissions.config.ts'
+import type { TranslationKey } from '@/language/translation.ts'
+import { APP_STORE_QUERY_KEY } from '@/lib/AppStore/appStoreQueries.ts'
 import {
     createSubmissionHandler,
+    getFirstReleaseChoicesHandler,
+    getFirstReleaseSourceHandler,
     getRepositoryClaimsHandler,
     requestRepositoryClaimHandler,
 } from '../middleware.ts'
-import { claimInput, submitInput } from '../validation.ts'
-import { APP_STORE_QUERY_KEY } from '@/lib/AppStore/appStoreQueries.ts'
+import { claimInput } from '../validation.ts'
+import type { DeveloperSubmissionsProps } from '../Types/components.types.ts'
 import { useSubmissionFeedback } from './useSubmissionFeedback.ts'
 
-const initialFields = {
-    commit: '',
-    path: '.',
-    appId: '',
-    version: '',
-    publisherName: '',
-    name: '',
-    summary: '',
-    license: '',
-    configSchema: '',
-}
-const candidateFields = [
-    // Validate the full SHA after trimming pasted whitespace.
-    { name: 'commit', maxLength: undefined },
-    { name: 'path', maxLength: 200 },
-    { name: 'appId', maxLength: 97 },
-    { name: 'version', maxLength: 64 },
-    { name: 'publisherName', maxLength: 80 },
-    { name: 'name', maxLength: 80 },
-    { name: 'summary', maxLength: 400 },
-    { name: 'license', maxLength: 64 },
-    { name: 'configSchema', maxLength: 240 },
-] as const satisfies ReadonlyArray<{
-    name: CandidateField
-    maxLength: number | undefined
-}>
+const manualDiscovery = {
+    staleTime: Infinity,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+} as const
 
-type CandidateField = keyof typeof initialFields
-
-/** The form fields behind the parts of the request that failed validation, in form order. */
-function invalidFieldsOf(issues: ReadonlyArray<{ path: PropertyKey[] }>) {
-    const names = new Set(
-        issues.map(({ path: [first, second] }) =>
-            first === 'display' ? second : first,
-        ),
-    )
-    return candidateFields
-        .map(({ name }) => name)
-        .filter((name) => names.has(name))
-}
-
-/**
- * The submission the form describes. A copied value often brings a space, tab or line break at its
- * ends; the form drops them, so only the value itself is checked against the manifest formats.
- */
-function candidateRequest(fields: typeof initialFields, claimId: string) {
-    const clean = (name: CandidateField) => fields[name].trim()
-    return {
-        claimId,
-        commit: clean('commit').toLowerCase(),
-        path: clean('path'),
-        appId: clean('appId'),
-        version: clean('version'),
-        publisherName: clean('publisherName'),
-        display: {
-            name: clean('name'),
-            summary: clean('summary'),
-            license: clean('license'),
-        },
-        configSchema: clean('configSchema') || undefined,
-        targets: [...CANDIDATE_PIPELINE.targets],
+function discoveryErrorKey(error: Error | null): TranslationKey | null {
+    switch (error?.message) {
+        case undefined:
+            return null
+        case 'ownershipChanged':
+            return 'submissions.firstRelease.proofMissing'
+        case 'releaseUnavailable':
+            return 'submissions.feedback.releaseUnavailable'
+        case 'releaseMetadataUnavailable':
+            return 'submissions.feedback.releaseMetadataUnavailable'
+        case 'releaseChanged':
+            return 'submissions.feedback.releaseChanged'
+        default:
+            return 'submissions.loadError'
     }
 }
 
-export function useDeveloperSubmissionsLogic(userId: string) {
+export function useDeveloperSubmissionsLogic(
+    userId: string,
+    area: DeveloperSubmissionsProps['area'],
+) {
     const client = useQueryClient()
     const [repository, setRepository] = useState('')
     const [selectedClaimId, setClaimId] = useState('')
-    const [fields, setFields] = useState(initialFields)
-    const [invalidFields, setInvalidFields] = useState<
-        ReadonlyArray<CandidateField>
-    >([])
+    const [check, setCheck] = useState<{ claimId: string; id: string } | null>(
+        null,
+    )
+    const [releaseSelection, setReleaseSelection] = useState('')
+    const [pathSelection, setPathSelection] = useState<{
+        path: string
+        commit: string
+    }>()
+    const [official, setOfficial] = useState(false)
     const attempt = useRef<{ fingerprint: string; id: string }>(null)
     const feedback = useSubmissionFeedback()
+    const claimsKey = ['marketplace-claims', userId]
     const claims = useQuery({
-        queryKey: ['marketplace-claims', userId],
+        queryKey: claimsKey,
         queryFn: ({ signal }) => getRepositoryClaimsHandler({ signal }),
     })
     const selected =
         claims.data?.claims.find((claim) => claim.id === selectedClaimId) ??
         claims.data?.claims[0]
     const claimId = selected?.id ?? ''
+
+    const checked = Boolean(check && check.claimId === claimId)
+    const discoveryKey = [
+        'marketplace-first-release',
+        userId,
+        claimId,
+        check?.id,
+    ]
+    const releases = useQuery({
+        ...manualDiscovery,
+        queryKey: [...discoveryKey, 'choices'],
+        enabled: checked,
+        queryFn: ({ signal }) =>
+            getFirstReleaseChoicesHandler({ data: { claimId }, signal }),
+    })
+    const choices = releases.data ?? []
+    const releaseId =
+        (choices.find(({ id }) => id === releaseSelection) ?? choices[0])?.id ??
+        ''
+    const hasRelease = checked && releaseId !== ''
+    const releaseSourceKey = [...discoveryKey, 'source', releaseId]
+    const releaseSource = useQuery({
+        ...manualDiscovery,
+        queryKey: releaseSourceKey,
+        enabled: hasRelease,
+        queryFn: ({ signal }) =>
+            getFirstReleaseSourceHandler({
+                data: { claimId, releaseId },
+                signal,
+            }),
+    })
+    const previewCommit = releaseSource.data?.commit
+    const path =
+        pathSelection?.commit === previewCommit
+            ? pathSelection?.path
+            : undefined
+    const hasModuleSelection = releaseSource.isSuccess && path !== undefined
+    const moduleSource = useQuery({
+        ...manualDiscovery,
+        queryKey: [...releaseSourceKey, path, previewCommit],
+        enabled: hasRelease && hasModuleSelection,
+        queryFn: ({ signal }) =>
+            getFirstReleaseSourceHandler({
+                data: {
+                    claimId,
+                    releaseId,
+                    path,
+                    expectedCommit: previewCommit,
+                },
+                signal,
+            }),
+    })
+    const source = hasModuleSelection ? moduleSource : releaseSource
+    const module = source.data?.module
+    const officialApp = Boolean(
+        module?.appId.startsWith(CANDIDATE_PIPELINE.officialNamespace + '.'),
+    )
+    const needsAssignment = officialApp && !module?.officialAssigned
+    const canAssign = Boolean(
+        needsAssignment &&
+        area === 'admin' &&
+        module?.canAssignOfficial &&
+        !module.isPublished,
+    )
+    const sourcePending = hasRelease && source.isPending
+    const checkPending = checked && (releases.isFetching || source.isFetching)
+    const canSubmit = Boolean(
+        checked &&
+        !checkPending &&
+        !releases.isError &&
+        !source.isError &&
+        claims.data?.buildsEnabled &&
+        module &&
+        !module.isPublished &&
+        (!needsAssignment || (canAssign && official)),
+    )
+
+    function resetRelease() {
+        setReleaseSelection('')
+        setPathSelection(undefined)
+        setOfficial(false)
+    }
+
+    function handleRepositoryChange(id: string) {
+        setClaimId(id)
+        setCheck(null)
+        resetRelease()
+    }
 
     const claimMutation = useMutation({
         mutationFn: async () => {
@@ -102,11 +164,9 @@ export function useDeveloperSubmissionsLogic(userId: string) {
             return requestRepositoryClaimHandler({ data: parsed.data })
         },
         onSuccess: async (claim) => {
-            setClaimId(claim.id)
+            handleRepositoryChange(claim.id)
             setRepository('')
-            await client.invalidateQueries({
-                queryKey: ['marketplace-claims', userId],
-            })
+            await client.invalidateQueries({ queryKey: claimsKey })
             feedback.success('claim')
         },
         onError: feedback.error,
@@ -114,24 +174,30 @@ export function useDeveloperSubmissionsLogic(userId: string) {
 
     const submissionMutation = useMutation({
         mutationFn: async () => {
-            const request = candidateRequest(fields, claimId)
+            if (!canSubmit || !source.data || !module)
+                throw new Error('invalidInput')
+            const request = {
+                claimId,
+                releaseId,
+                path: module.path,
+                commit: source.data.commit,
+            }
+            // The assignment may already exist after a lost response. Identify retries by source.
             const fingerprint = JSON.stringify(request)
             if (attempt.current?.fingerprint !== fingerprint) {
                 attempt.current = { fingerprint, id: crypto.randomUUID() }
             }
-            const parsed = submitInput.safeParse({
-                ...request,
-                requestId: attempt.current.id,
+            return createSubmissionHandler({
+                data: {
+                    ...request,
+                    requestId: attempt.current.id,
+                    official: canAssign && official,
+                },
             })
-            if (!parsed.success) {
-                setInvalidFields(invalidFieldsOf(parsed.error.issues))
-                throw new Error('invalidInput')
-            }
-            setInvalidFields([])
-            return createSubmissionHandler({ data: parsed.data })
         },
         onSuccess: async () => {
-            setFields(initialFields)
+            setCheck(null)
+            resetRelease()
             attempt.current = null
             await Promise.all([
                 client.invalidateQueries({
@@ -144,43 +210,87 @@ export function useDeveloperSubmissionsLogic(userId: string) {
         onError: feedback.error,
     })
 
+    const editingDisabled =
+        claimMutation.isPending || submissionMutation.isPending
+
     function submitClaim(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (!claimMutation.isPending) claimMutation.mutate()
+        if (!editingDisabled) claimMutation.mutate()
+    }
+
+    function handleCheckRepository() {
+        if (!claimId || editingDisabled || checkPending) return
+        resetRelease()
+        setCheck({ claimId, id: crypto.randomUUID() })
+    }
+
+    function handleReleaseChange(id: string) {
+        setReleaseSelection(id)
+        setPathSelection(undefined)
+        setOfficial(false)
+    }
+
+    function handlePathChange(next: string) {
+        if (!previewCommit) return
+        setPathSelection({ path: next, commit: previewCommit })
+        setOfficial(false)
+    }
+
+    async function handleAssignmentChange() {
+        const queryKey = [...discoveryKey, 'source']
+        client.removeQueries({ queryKey, type: 'inactive' })
+        await client.refetchQueries({ queryKey, type: 'active' })
     }
 
     function submitCandidate(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (selected && !submissionMutation.isPending)
-            submissionMutation.mutate()
+        if (canSubmit && !editingDisabled) submissionMutation.mutate()
     }
 
     return {
         state: {
             repository,
-            claims,
+            claimsError: claims.isError,
+            buildsUnavailable: claims.data?.buildsEnabled === false,
+            repositoryOptions: (claims.data?.claims ?? []).map((claim) => ({
+                value: claim.id,
+                label: claim.repository,
+            })),
             claimId,
             selected,
-            fields: candidateFields.map(({ name, maxLength }) => ({
-                name,
-                maxLength,
-                value: fields[name],
-                required: name !== 'configSchema',
-                invalid: invalidFields.includes(name),
+            editingDisabled,
+            checked,
+            checkPending,
+            releasesPending: checked && releases.isPending,
+            proofVerified: checked && releases.isSuccess,
+            releaseOptions: choices.map(({ id, tag }) => ({
+                value: id,
+                label: tag,
             })),
-            claimPending: claimMutation.isPending,
-            submitPending: submissionMutation.isPending,
+            releaseId,
+            modulePath: path ?? module?.path ?? '',
+            moduleOptions: (releaseSource.data?.modulePaths ?? []).map(
+                (value) => ({ value, label: value }),
+            ),
+            module,
+            sourcePending,
+            discoveryError: checked
+                ? discoveryErrorKey(releases.error ?? source.error)
+                : null,
+            needsAssignment,
+            canAssign,
+            official,
+            canSubmit,
         },
-        setter: {
-            setRepository,
-            setClaimId,
-            setField: (name: CandidateField, value: string) => {
-                setFields((current) => ({ ...current, [name]: value }))
-                setInvalidFields((current) =>
-                    current.filter((entry) => entry !== name),
-                )
-            },
+        setter: { setRepository, setOfficial },
+        handler: {
+            submitClaim,
+            submitCandidate,
+            handleCheckRepository,
+            handleRepositoryChange,
+            handleReleaseChange,
+            handlePathChange,
+            handleAssignmentChange,
         },
-        handler: { submitClaim, submitCandidate },
     }
 }

@@ -6,6 +6,7 @@ import type {
 
 export type DashboardLogicReturn = {
     state: DashboardHealthSnapshot & {
+        canSubmitApps: boolean
         selectedService: DashboardServiceId | null
         groups: readonly DashboardServiceGroup[]
     }

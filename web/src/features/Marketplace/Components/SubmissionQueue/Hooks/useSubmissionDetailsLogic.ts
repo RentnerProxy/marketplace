@@ -23,6 +23,7 @@ export function useSubmissionDetailsLogic(
     mode: SubmissionMode,
     userId: string,
     id: string,
+    canAssignOfficial = false,
 ) {
     const { language, t } = useTranslationStore()
     const [reason, setReason] = useState('')
@@ -42,6 +43,11 @@ export function useSubmissionDetailsLogic(
     })
     const current = detail.isError ? undefined : detail.data
     const reviewAppId = mode === 'review' ? current?.request.appId : undefined
+    const officialAppId =
+        canAssignOfficial &&
+        reviewAppId?.startsWith(CANDIDATE_PIPELINE.officialNamespace + '.')
+            ? reviewAppId
+            : undefined
     const autoUpdateKey = ['marketplace-auto-updates', userId, reviewAppId]
     const autoUpdates = useQuery({
         queryKey: autoUpdateKey,
@@ -177,6 +183,7 @@ export function useSubmissionDetailsLogic(
             canWithdraw,
             language,
             actionPending,
+            officialAppId,
             autoUpdateStatus: updateStatus,
             autoUpdatesError: Boolean(reviewAppId && autoUpdates.isError),
         },

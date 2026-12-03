@@ -9,7 +9,10 @@ import useStoreEditorPageLogic from '../Hooks/useStoreEditorPageLogic.ts'
 import type { StoreEditorPageProps } from '../Types/app-store-component.types.ts'
 
 /** Store listing editor for owners and reviewers, also before publication. */
-export default function StoreEditorPage({ appId }: StoreEditorPageProps) {
+export default function StoreEditorPage({
+    appId,
+    returnTo = '/user/app-submissions',
+}: StoreEditorPageProps) {
     const { t } = useTranslationStore()
     const { state } = useStoreEditorPageLogic(appId)
     const entry = state.entry
@@ -35,10 +38,7 @@ export default function StoreEditorPage({ appId }: StoreEditorPageProps) {
                 <p className="mt-3 text-sm text-secondary-text">
                     {t('appStore.notAllowedDescription')}
                 </p>
-                <Link
-                    to="/user/app-submissions"
-                    className="comic-btn comic-btn-sm mt-5"
-                >
+                <Link to={returnTo} className="comic-btn comic-btn-sm mt-5">
                     <ArrowLeft aria-hidden="true" className="h-4 w-4" />
                     {t('appStore.backToSubmissions')}
                 </Link>
@@ -49,7 +49,7 @@ export default function StoreEditorPage({ appId }: StoreEditorPageProps) {
     return (
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
             <Link
-                to="/user/app-submissions"
+                to={returnTo}
                 className="comic-lettering inline-flex w-fit items-center gap-2 text-sm text-secondary-text hover:text-foreground"
             >
                 <ArrowLeft aria-hidden="true" className="h-4 w-4" />

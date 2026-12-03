@@ -7,6 +7,7 @@ import {
     appVersion,
     catalogRelease,
     commit,
+    githubId,
     sha256,
 } from '@rentnerproxy/app-contracts/schemas'
 
@@ -21,13 +22,39 @@ const reason = z
     .regex(/^(?:[^\p{Cc}\p{Cs}]|\n)+$/u)
 
 export const claimInput = z.strictObject({
-    repository: repositoryName,
+    repository: z
+        .string()
+        .trim()
+        .max(180)
+        .transform((value) =>
+            value
+                .replace(/^https:\/\/github\.com\//i, '')
+                .replace(/\/$/, '')
+                .replace(/\.git$/i, ''),
+        )
+        .pipe(repositoryName),
 })
+
+export const firstReleaseChoicesInput = z.strictObject({ claimId: id })
+export const firstReleaseSourceInput = firstReleaseChoicesInput.extend({
+    releaseId: githubId,
+    path: sourcePath.optional(),
+    expectedCommit: commit.optional(),
+})
+export const firstReleaseSubmissionInput = firstReleaseSourceInput
+    .omit({ expectedCommit: true })
+    .extend({
+        requestId: id,
+        path: sourcePath,
+        commit,
+        official: z.boolean(),
+    })
 
 export const submitInput = z
     .strictObject({
         requestId: id,
         claimId: id,
+        initialReleaseId: githubId.optional(),
         commit,
         path: sourcePath,
         appId,

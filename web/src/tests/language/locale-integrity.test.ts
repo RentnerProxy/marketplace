@@ -37,7 +37,7 @@ const english = flatten(documents.en)
 
 test('every advertised language covers required labels and preserves interpolation tokens', () => {
     const requiredKeys = Object.keys(english).filter((key) =>
-        /^(auth|marketplace|common|nav|language|layout|submissions\.releaseNotifications)\./.test(
+        /^(auth|marketplace|common|nav|language|layout|submissions\.(releaseNotifications|firstRelease))\./.test(
             key,
         ),
     )

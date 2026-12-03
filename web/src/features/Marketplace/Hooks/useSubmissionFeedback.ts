@@ -12,6 +12,11 @@ const knownErrors = [
     'expiredEvidence',
     'buildsUnavailable',
     'invalidInput',
+    'releaseUnavailable',
+    'releaseMetadataUnavailable',
+    'releaseChanged',
+    'initialReleasePublished',
+    'initialReleaseInReview',
 ] as const satisfies Array<SubmissionFeedback>
 
 export function useSubmissionFeedback() {

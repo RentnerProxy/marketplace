@@ -1,24 +1,30 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
+import type { z } from 'zod'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { db } from '@/db'
 import {
     marketplaceRepositoryClaims as claims,
     marketplaceSubmissions as submissions,
 } from '@/db/schema.ts'
+import type { firstReleaseSubmissionInput } from '@/features/Marketplace/validation.ts'
 import type {
     AutomaticRelease,
     SubmissionInput,
 } from '@/lib/Marketplace/Types/submission.types.ts'
 import type { DatabaseTransaction } from '@/lib/Database/Types/database.types.ts'
+import { requireMarketplaceSubmissionMutationService } from '../account-access.service.ts'
 import {
     appAutoUpdatesPaused,
     currentPublishedSubmission,
     lockAppAutoUpdates,
 } from './auto-update-settings.service.ts'
 import { candidateBuildsConfigured } from './github-credentials.service.ts'
-import { namespaceRevision } from './namespace.service.ts'
+import {
+    assignOfficialAppForFirstSubmission,
+    namespaceRevision,
+} from './namespace.service.ts'
 import {
     candidateNamespace,
     readPublicRepository,
@@ -64,6 +70,7 @@ export async function createRepositoryClaimService(
 ) {
     const resolved = await readPublicRepository(repository)
     const result = await auditedSubmissionWrite(actor, async (tx) => {
+        await requireMarketplaceSubmissionMutationService(tx, actor)
         const [created] = await tx
             .insert(claims)
             .values({ id: randomUUID(), submitterId: actor, ...resolved })
@@ -102,37 +109,145 @@ export async function submitCandidateService(
     request: SubmissionInput,
     actor: string,
 ) {
-    const existing = await findRequest()
+    const existing = await findRequest(request, actor, db)
     if (existing) return existing
 
     if (!candidateBuildsConfigured()) throw new Error('buildsUnavailable')
     const claim = await readClaim(request.claimId, actor)
     await verifyRepositoryClaim(claim, request.commit)
 
-    return auditedSubmissionWrite(actor, async (tx) => {
-        await lockAppAutoUpdates(tx, request.appId)
-        const inserted = await insertCandidate(tx, request, claim)
-        if (inserted) return inserted
-        const duplicate = await findRequest(tx)
-        if (!duplicate) throw new SubmissionConflictError()
-        return { result: duplicate }
-    })
+    return writeManualCandidate(request, claim)
+}
 
-    async function findRequest(reader: Pick<typeof db, 'select'> = db) {
-        const [row] = await reader
-            .select({ id: submissions.id, request: submissions.request })
-            .from(submissions)
-            .where(
-                and(
-                    eq(submissions.id, request.requestId),
-                    eq(submissions.submitterId, actor),
-                ),
-            )
-        if (!row) return null
-        if (!isDeepStrictEqual(row.request, request))
-            throw new SubmissionConflictError()
-        return { id: row.id }
-    }
+type FirstReleaseRequest = z.output<typeof firstReleaseSubmissionInput>
+type FirstReleaseSelection = Pick<FirstReleaseRequest, 'releaseId' | 'official'>
+
+export function writeFirstReleaseCandidate(
+    request: SubmissionInput,
+    claim: typeof claims.$inferSelect,
+    firstRelease: FirstReleaseSelection,
+) {
+    return writeManualCandidate(
+        { ...request, initialReleaseId: firstRelease.releaseId },
+        claim,
+        firstRelease,
+    )
+}
+
+function writeManualCandidate(
+    request: SubmissionInput,
+    claim: typeof claims.$inferSelect,
+    firstRelease?: FirstReleaseSelection,
+) {
+    const actor = claim.submitterId
+    return auditedSubmissionWrite(actor, async (tx) => {
+        await requireMarketplaceSubmissionMutationService(tx, actor)
+        await lockAppAutoUpdates(tx, request.appId)
+        const duplicate = firstRelease
+            ? await findFirstReleaseRequest(
+                  { ...request, ...firstRelease },
+                  actor,
+                  tx,
+              )
+            : await findRequest(request, actor, tx)
+        if (duplicate) return { result: duplicate }
+
+        if (firstRelease) await assertInitialReleaseAvailable(tx, request.appId)
+
+        const officialAssignment = firstRelease?.official
+            ? await assignOfficialAppForFirstSubmission(
+                  tx,
+                  request.appId,
+                  claim,
+              )
+            : undefined
+        const inserted = await insertCandidate(tx, request, claim)
+        if (!inserted) throw new SubmissionConflictError()
+        if (!officialAssignment) return inserted
+        return {
+            ...inserted,
+            audit: {
+                ...inserted.audit,
+                newValues: { ...inserted.audit.newValues, officialAssignment },
+            },
+        }
+    })
+}
+
+async function assertInitialReleaseAvailable(
+    tx: DatabaseTransaction,
+    appId: string,
+) {
+    if (await currentPublishedSubmission(appId, tx))
+        throw new Error('initialReleasePublished')
+    const [active] = await tx
+        .select({ id: submissions.id })
+        .from(submissions)
+        .where(
+            and(
+                eq(submissions.appId, appId),
+                inArray(submissions.status, [
+                    'submitted',
+                    'validating',
+                    'awaitingReview',
+                    'approved',
+                    'publishing',
+                ]),
+            ),
+        )
+        .limit(1)
+    if (active) throw new Error('initialReleaseInReview')
+}
+
+async function findRequest(
+    request: SubmissionInput,
+    actor: string,
+    reader: Pick<typeof db, 'select'>,
+) {
+    const row = await readSubmittedRequest(request.requestId, actor, reader)
+    if (!row) return null
+    if (!isDeepStrictEqual(row.request, request))
+        throw new SubmissionConflictError()
+    return { id: row.id }
+}
+
+export async function findFirstReleaseRequest(
+    input: FirstReleaseRequest,
+    actor: string,
+    reader: Pick<typeof db, 'select'> = db,
+) {
+    const row = await readSubmittedRequest(input.requestId, actor, reader)
+    if (!row) return null
+    if (
+        row.request.claimId !== input.claimId ||
+        row.request.commit !== input.commit ||
+        row.request.path !== input.path ||
+        row.request.initialReleaseId !== input.releaseId ||
+        (input.official && row.namespaceRevision === null)
+    )
+        throw new SubmissionConflictError()
+    return { id: row.id }
+}
+
+async function readSubmittedRequest(
+    requestId: string,
+    actor: string,
+    reader: Pick<typeof db, 'select'>,
+) {
+    const [row] = await reader
+        .select({
+            id: submissions.id,
+            request: submissions.request,
+            namespaceRevision: submissions.namespaceRevision,
+        })
+        .from(submissions)
+        .where(
+            and(
+                eq(submissions.id, requestId),
+                eq(submissions.submitterId, actor),
+            ),
+        )
+    return row
 }
 
 export async function submitAutomaticCandidateService(
@@ -211,10 +326,12 @@ export function admitAutomaticCandidateService(
             .limit(1)
         if (active) return { result: 'deferred' }
 
+        const { initialReleaseId: _initialReleaseId, ...request } =
+            current.request
         const inserted = await insertCandidate(
             tx,
             {
-                ...current.request,
+                ...request,
                 requestId: randomUUID(),
                 commit: automaticRelease.commit,
                 version,

@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { PERMISSIONS } from '@/config/permissions.config.ts'
+import { requireMarketplaceSubmissionMutationService } from '../account-access.service.ts'
 import { requireMutationPermissionService } from '@/server/Auth/transaction-authorization.service.ts'
 import type {
     decisionInput,
@@ -201,6 +202,8 @@ export async function stopSubmissionService(
                 actor,
                 PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
             )
+        } else {
+            await requireMarketplaceSubmissionMutationService(tx, actor)
         }
         await lockAppAutoUpdates(tx, target.appId)
         const row = await readSubmission(input.id, owner, tx)

@@ -1,4 +1,5 @@
 import { expect, vi } from 'bun:test'
+import fixtures from '@rentnerproxy/app-contracts/fixtures.json'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { PERMISSIONS } from '@/config/permissions.config.ts'
@@ -37,6 +38,11 @@ import {
     setAppAutoUpdatesPausedService,
 } from '@/server/Marketplace/Submissions/auto-update-settings.service.ts'
 import * as githubCredentials from '@/server/Marketplace/Submissions/github-credentials.service.ts'
+import {
+    getFirstReleaseChoicesService,
+    getFirstReleasePreviewService,
+    submitFirstReleaseService,
+} from '@/server/Marketplace/Submissions/first-release-submission.service.ts'
 import { pollRegisteredMarketplaceRelease } from '@/server/Marketplace/Submissions/release-automation.worker.ts'
 import { PermissionDeniedError } from '@/server/Auth/authorization.errors.ts'
 import {
@@ -60,6 +66,7 @@ import {
     listRepositoryClaimsService,
     submitAutomaticCandidateService,
     submitCandidateService,
+    writeFirstReleaseCandidate,
 } from '@/server/Marketplace/Submissions/submit.service.ts'
 import { submissionDetailService } from '@/server/Marketplace/Submissions/submission-detail.service.ts'
 import {
@@ -127,6 +134,10 @@ export async function exerciseSubmissionLifecycle() {
     let fixture: Awaited<ReturnType<typeof fixtureCandidate>> | undefined
     let repositoryIdentity = repository
     const officialAppId = 'rentnerproxy.fixture-' + crypto.randomUUID()
+    const onboardingAppId = 'rentnerproxy.onboard-' + crypto.randomUUID()
+    const onboardingTree = 'e'.repeat(40)
+    const onboardingBlob = 'f'.repeat(40)
+    let onboardingConfig: Buffer | undefined
     const submissionsCreated: string[] = []
 
     const mockGitHub = async (
@@ -161,6 +172,36 @@ export async function exerciseSubmissionLifecycle() {
             if (url.pathname.startsWith(source + '/git/commits/')) {
                 return Response.json({
                     sha: url.pathname.split('/').at(-1),
+                    tree: { sha: onboardingTree },
+                })
+            }
+            if (
+                onboardingConfig &&
+                url.pathname === source + '/git/trees/' + onboardingTree
+            ) {
+                return Response.json({
+                    sha: onboardingTree,
+                    truncated: false,
+                    tree: [
+                        {
+                            path: 'app.config.json',
+                            mode: '100644',
+                            type: 'blob',
+                            sha: onboardingBlob,
+                            size: onboardingConfig.length,
+                        },
+                    ],
+                })
+            }
+            if (
+                onboardingConfig &&
+                url.pathname === source + '/git/blobs/' + onboardingBlob
+            ) {
+                return Response.json({
+                    sha: onboardingBlob,
+                    size: onboardingConfig.length,
+                    encoding: 'base64',
+                    content: onboardingConfig.toString('base64'),
                 })
             }
             if (url.pathname === source + '/releases/92535') {
@@ -309,7 +350,10 @@ export async function exerciseSubmissionLifecycle() {
         const reviewerPermission = await grant(
             PERMISSIONS.ADMIN_MARKETPLACE_REVIEW,
         )
-        await grant(PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE)
+        const namespacePermission = await grant(
+            PERMISSIONS.ADMIN_MARKETPLACE_NAMESPACE,
+        )
+        await grant(PERMISSIONS.ADMIN_SUPER_USER)
         const created = await createRepositoryClaimService(
             repository.full_name,
             owner,
@@ -1217,7 +1261,13 @@ export async function exerciseSubmissionLifecycle() {
             claimId: official.id,
             revision: 0,
         }
-        const assignment = await changeOfficialAppService(assign, staff)
+        await expect(changeOfficialAppService(assign, staff)).rejects.toThrow(
+            'submissionConflict',
+        )
+        const [assignment] = await db
+            .insert(marketplaceOfficialApps)
+            .values({ ...assign, revision: 1 })
+            .returning()
         expect(await changeOfficialAppService(assign, staff)).toEqual(
             assignment,
         )
@@ -1419,6 +1469,223 @@ export async function exerciseSubmissionLifecycle() {
             status: 'failed',
             failure: 'ownershipChanged',
         })
+
+        const staffClaim = await createRepositoryClaimService(
+            repositoryIdentity.full_name,
+            staff,
+        )
+        challenge = staffClaim.challenge
+        const {
+            target: _target,
+            source: _source,
+            ...appConfig
+        } = fixtures.manifest
+        onboardingConfig = Buffer.from(
+            JSON.stringify({
+                ...appConfig,
+                id: onboardingAppId,
+                version: '9000.0.0',
+            }),
+        )
+        const preview = { claimId: staffClaim.id, releaseId: '92535' }
+        const onboarding = {
+            ...preview,
+            requestId: crypto.randomUUID(),
+            commit: 'a'.repeat(40),
+            path: '.',
+            official: true,
+        }
+        submissionsCreated.push(onboarding.requestId)
+
+        await expect(
+            getFirstReleaseChoicesService(staffClaim.id, owner),
+        ).rejects.toThrow('submissionConflict')
+        expect(
+            (await getFirstReleaseChoicesService(staffClaim.id, staff))[0],
+        ).toMatchObject({ id: '92535', tag: 'v9000.0.0' })
+        expect(
+            await getFirstReleasePreviewService(preview, staff),
+        ).toMatchObject({
+            commit: onboarding.commit,
+            module: {
+                appId: onboardingAppId,
+                publisherName: 'RentnerProxy',
+                canAssignOfficial: true,
+            },
+        })
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, commit: 'b'.repeat(40) },
+                staff,
+            ),
+        ).rejects.toThrow('releaseChanged')
+
+        await db
+            .delete(staffUserPermissions)
+            .where(
+                and(
+                    eq(staffUserPermissions.userId, staff),
+                    eq(staffUserPermissions.permissionId, namespacePermission),
+                ),
+            )
+        await expect(
+            submitFirstReleaseService(onboarding, staff),
+        ).rejects.toBeInstanceOf(PermissionDeniedError)
+        await db
+            .insert(staffUserPermissions)
+            .values({ userId: staff, permissionId: namespacePermission })
+
+        // A conflicting candidate ID rolls the new namespace assignment back as well.
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, requestId: first.id },
+                staff,
+            ),
+        ).rejects.toThrow('submissionConflict')
+        expect(
+            (await listOfficialAppsService()).some(
+                ({ appId }) => appId === onboardingAppId,
+            ),
+        ).toBe(false)
+        await expect(
+            submitFirstReleaseService(onboarding, staff),
+        ).resolves.toEqual({ id: onboarding.requestId })
+        const submitted = await readSubmission(onboarding.requestId, staff)
+        expect(submitted).toMatchObject({
+            status: 'submitted',
+            automaticRelease: null,
+            namespaceRevision: 1,
+            request: {
+                appId: onboardingAppId,
+                commit: onboarding.commit,
+                initialReleaseId: onboarding.releaseId,
+                publisherName: 'RentnerProxy',
+                display: appConfig.display,
+            },
+        })
+        expect(await listOfficialAppsService()).toContainEqual({
+            appId: onboardingAppId,
+            claimId: staffClaim.id,
+            revision: 1,
+        })
+        const staffClaimRow = await readClaim(staffClaim.id, staff)
+        const laterVersion = {
+            ...submitted.request,
+            requestId: crypto.randomUUID(),
+            version: '9000.1.0',
+        }
+        const nextRelease = { releaseId: '92536', official: false }
+        await expect(
+            writeFirstReleaseCandidate(
+                laterVersion,
+                staffClaimRow,
+                nextRelease,
+            ),
+        ).rejects.toThrow('initialReleaseInReview')
+
+        const ordinary = {
+            ...submitted.request,
+            appId: staffClaim.namespace + '.ordinary',
+            requestId: crypto.randomUUID(),
+        }
+        submissionsCreated.push(ordinary.requestId)
+        const ordinaryRelease = {
+            releaseId: onboarding.releaseId,
+            official: false,
+        }
+        await writeFirstReleaseCandidate(
+            ordinary,
+            staffClaimRow,
+            ordinaryRelease,
+        )
+        await expect(
+            writeFirstReleaseCandidate(ordinary, staffClaimRow, {
+                ...ordinaryRelease,
+                official: true,
+            }),
+        ).rejects.toThrow('submissionConflict')
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, requestId: ordinary.requestId },
+                staff,
+            ),
+        ).rejects.toThrow('submissionConflict')
+
+        // An accepted request remains identifiable while the source cannot be read.
+        onboardingConfig = undefined
+        await expect(
+            submitFirstReleaseService(onboarding, staff),
+        ).resolves.toEqual({ id: submitted.id })
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, official: false },
+                staff,
+            ),
+        ).resolves.toEqual({ id: submitted.id })
+        await expect(
+            submitFirstReleaseService(
+                { ...onboarding, releaseId: '92534' },
+                staff,
+            ),
+        ).rejects.toThrow('submissionConflict')
+        fixture = await fixtureCandidate(submitted, staffClaimRow, '9004')
+        const reviewed = fixture.receipt.candidate
+        await db
+            .update(marketplaceSubmissions)
+            .set({
+                status: 'awaitingReview',
+                revision: 2,
+                buildRunId: fixture.run.id,
+                dispatchRequestedAt: submitted.createdAt,
+                validation: {
+                    candidate: reviewed,
+                    report: fixture.receipt.report,
+                    bundle: fixture.bundle,
+                    evidence: fixture.evidence,
+                },
+            })
+            .where(eq(marketplaceSubmissions.id, submitted.id))
+        await expect(
+            decideCandidateService(
+                {
+                    id: submitted.id,
+                    revision: 2,
+                    candidateId: reviewed.id,
+                    action: 'approve',
+                    reason: 'Green candidate CI.',
+                },
+                staff,
+                async () => {},
+            ),
+        ).resolves.toEqual({ id: submitted.id })
+        const selfApproved = await readSubmission(submitted.id)
+        expect(selfApproved).toMatchObject({
+            status: 'approved',
+            approval: { actorId: staff },
+        })
+        await db
+            .update(marketplaceSubmissions)
+            .set({
+                status: 'published',
+                publication: {
+                    formatVersion: 1,
+                    id: submitted.id,
+                    approvalId: submitted.id,
+                    approvalRevision: 3,
+                    publishedAt: new Date().toISOString(),
+                    catalogRevision: 102,
+                    run: firstPublisher,
+                    release: reviewed.release,
+                },
+            })
+            .where(eq(marketplaceSubmissions.id, submitted.id))
+        await expect(
+            writeFirstReleaseCandidate(
+                laterVersion,
+                staffClaimRow,
+                nextRelease,
+            ),
+        ).rejects.toThrow('initialReleasePublished')
     } finally {
         fetchMock.mockRestore()
         if (oldToken === undefined)
@@ -1437,13 +1704,23 @@ export async function exerciseSubmissionLifecycle() {
             )
         await db
             .delete(marketplaceSubmissions)
-            .where(eq(marketplaceSubmissions.submitterId, owner))
+            .where(inArray(marketplaceSubmissions.submitterId, [owner, staff]))
         await db
             .delete(marketplaceOfficialApps)
-            .where(eq(marketplaceOfficialApps.appId, officialAppId))
+            .where(
+                inArray(marketplaceOfficialApps.appId, [
+                    officialAppId,
+                    onboardingAppId,
+                ]),
+            )
         await db
             .delete(marketplaceRepositoryClaims)
-            .where(eq(marketplaceRepositoryClaims.submitterId, owner))
+            .where(
+                inArray(marketplaceRepositoryClaims.submitterId, [
+                    owner,
+                    staff,
+                ]),
+            )
         await db
             .delete(auditLogs)
             .where(

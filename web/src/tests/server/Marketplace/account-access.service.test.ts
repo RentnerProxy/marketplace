@@ -91,7 +91,7 @@ describe('Marketplace account authorization', () => {
     )
 
     it.each(contributorActions)(
-        'keeps %s on the public account even when a staff session is verified',
+        'blocks %s for staff without the superuser permission',
         async (action) => {
             access.session.mockResolvedValue(
                 publicSession({ accountType: 'staff' }),
@@ -102,11 +102,31 @@ describe('Marketplace account authorization', () => {
         },
     )
 
+    it('lets a staff superuser submit with their own account', async () => {
+        access.session.mockResolvedValue(
+            publicSession({
+                id: 'staff-actor',
+                accountType: 'staff',
+                emailVerifiedAt: null,
+            }),
+        )
+        access.permissions.mockResolvedValue([PERMISSIONS.ADMIN_SUPER_USER])
+        await expect(
+            requireMarketplaceAccountAccessService('submit'),
+        ).resolves.toEqual({
+            userId: 'staff-actor',
+        })
+        await expect(
+            requireMarketplaceAccountAccessService('rate'),
+        ).rejects.toBeInstanceOf(PermissionDeniedError)
+    })
+
     it.each(staffActions)(
         'requires a staff account and the explicit right to %s',
         async (action, permission, otherAction) => {
             access.session.mockResolvedValue(publicSession())
-            access.permissions.mockResolvedValue([permission])
+            const keys = [permission, PERMISSIONS.ADMIN_SUPER_USER]
+            access.permissions.mockResolvedValue(keys)
             await expect(
                 requireMarketplaceAccountAccessService(action),
             ).rejects.toBeInstanceOf(PermissionDeniedError)
@@ -127,7 +147,13 @@ describe('Marketplace account authorization', () => {
                 requireMarketplaceAccountAccessService(action),
             ).rejects.toBeInstanceOf(PermissionDeniedError)
 
-            access.permissions.mockResolvedValue([permission])
+            if (action === 'assignNamespace') {
+                access.permissions.mockResolvedValue([permission])
+                await expect(
+                    requireMarketplaceAccountAccessService(action),
+                ).rejects.toBeInstanceOf(PermissionDeniedError)
+            }
+            access.permissions.mockResolvedValue(keys)
             await expect(
                 requireMarketplaceAccountAccessService(action),
             ).resolves.toEqual({ userId: 'staff-actor' })

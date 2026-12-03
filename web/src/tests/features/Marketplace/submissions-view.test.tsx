@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { createTranslator, type Translate } from '@/language/translation.ts'
 import DeveloperSubmissions from '@/features/Marketplace/DeveloperSubmissions.tsx'
-import OfficialApps from '@/features/Marketplace/OfficialApps.tsx'
 import { SubmissionQueue } from '@/features/Marketplace/Components/SubmissionQueue/index.tsx'
 import { SubmissionDetails } from '@/features/Marketplace/Components/SubmissionQueue/Components/SubmissionDetails.tsx'
 import type { SubmissionMode } from '@/features/Marketplace/Types/components.types.ts'
@@ -23,7 +22,8 @@ import {
 vi.mock('@/language/useTranslationStore.ts', () => {
     const translate = createTranslator()
     const t: Translate = (key, values) =>
-        key === 'submissions.releaseNotifications.setup'
+        key === 'submissions.releaseNotifications.setup' ||
+        key === 'submissions.firstRelease.assignedProof'
             ? translate(key, values)
             : key
     return { default: () => ({ language: 'en', t }) }
@@ -95,7 +95,10 @@ function queueFixture(
     return { client, userId, mode, submission, root, detail }
 }
 
-function renderDetails(fixture: ReturnType<typeof queueFixture>) {
+function renderDetails(
+    fixture: ReturnType<typeof queueFixture>,
+    canAssignOfficial = false,
+) {
     const { client, userId, mode, submission, root, detail } = fixture
     client.setQueryData([...root, 'detail', row.id], detail)
     return render(
@@ -103,6 +106,7 @@ function renderDetails(fixture: ReturnType<typeof queueFixture>) {
         <SubmissionDetails
             mode={mode}
             userId={userId}
+            canAssignOfficial={canAssignOfficial}
             submission={submission}
             onClose={() => {}}
         />,
@@ -198,7 +202,7 @@ test('shows a copyable repository registration ID only in published developer de
     }
 })
 
-test('shows the ownership challenge, version fields and withdrawal for a developer', () => {
+test('shows the ownership challenge and waits for an explicit repository check', () => {
     const fixture = queueFixture('developer', 'awaitingReview')
     const { client, userId } = fixture
     client.setQueryData(['marketplace-claims', userId], {
@@ -219,23 +223,18 @@ test('shows the ownership challenge, version fields and withdrawal for a develop
     })
     const html = render(client, <DeveloperSubmissions userId={userId} />)
     expect(html).toContain(repositoryChallenge(claim.id))
-    const commit = html.match(
-        /<label\s[^>]*\bfor="([^"]+)"[^>]*>submissions\.commit<\/label>/,
-    )?.[1]
-    expect(commit).toBeDefined()
-    const commitInput = html
-        .match(/<input\b[^>]*>/g)
-        ?.find((input) => input.includes(`id="${commit}"`))
-    expect(commitInput).toBeDefined()
-    expect(commitInput).not.toMatch(/\smaxlength=/i)
-    expect(html).toContain('submissions.configSchema')
-    expect(html).toContain('submissions.submit')
+    expect(html).toContain('submissions.firstRelease.check')
+    expect(html).toContain('submissions.steps.versionLocked')
+    expect(html).not.toContain('submissions.commit')
+    expect(html).not.toContain('submissions.firstRelease.officialProof')
+    expect(html).not.toContain('submissions.firstRelease.release')
     expect(html).toContain('submissions.steps.proofTitle')
-    expect(html).toContain('submissions.releaseNotifications.location')
     expect(html).not.toContain('submissions.releaseNotifications.copy')
     expect(html).toContain('submissions.steps.versionTitle')
     expect(html).toContain('submissions.steps.storeTitle')
-    expect(html).not.toContain('submissions.steps.versionLocked')
+    expect(client.isFetching({ queryKey: ['marketplace-first-release'] })).toBe(
+        0,
+    )
     expect(html).not.toContain('value="withdraw"')
     const details = renderDetails(fixture)
     expect(details).toContain('value="withdraw"')
@@ -252,23 +251,35 @@ test('distinguishes approvals and signed revocations in the history', () => {
     expect(revocation).not.toContain('value="approve"')
 })
 
-test('shows official app assignments and their own controls', () => {
-    const client = new QueryClient()
-    client.setQueryData(
-        ['marketplace-official-apps', 'namespace-staff'],
+test('shows assignment controls only in authorized review details for the official app', () => {
+    const appId = 'rentnerproxy.fixture'
+    const review = queueFixture('review', 'awaitingReview')
+    review.submission.appId = appId
+    review.detail.request = { ...review.detail.request, appId }
+    review.client.setQueryData(
+        ['marketplace-official-apps', review.userId],
         [
-            { appId: 'rentnerproxy.fixture', claimId: claim.id, revision: 2 },
-            { appId: 'rentnerproxy.former', claimId: null, revision: 2 },
+            { appId, claimId: claim.id, revision: 2 },
+            {
+                appId: 'rentnerproxy.former',
+                claimId: 'other-proof',
+                revision: 2,
+            },
         ],
     )
-    const html = render(client, <OfficialApps userId="namespace-staff" />)
-    expect(html).toContain('rentnerproxy.fixture')
+    const html = renderDetails(review, true)
+    expect(html).toContain(appId)
     expect(html).toContain(claim.id)
-    expect(html).toContain('submissions.noAssignment')
+    expect(html).not.toContain('other-proof')
     expect(html).toContain('submissions.removeAssignment')
+    expect(html).toContain('submissions.firstRelease.changeAssignment')
+    expect(renderDetails(review)).not.toContain('submissions.removeAssignment')
+    expect(
+        renderDetails(queueFixture('review', 'published'), true),
+    ).not.toContain('submissions.firstRelease.officialAssignment')
 })
 
-test('locks the version step until a proven repository is selected', () => {
+test('locks the version step until a repository is checked', () => {
     const { client, userId } = queueFixture('developer', 'awaitingReview')
     client.setQueryData(['marketplace-claims', userId], {
         buildsEnabled: true,
