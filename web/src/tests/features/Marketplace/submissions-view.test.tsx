@@ -6,7 +6,10 @@ import { createTranslator, type Translate } from '@/language/translation.ts'
 import DeveloperSubmissions from '@/features/Marketplace/DeveloperSubmissions.tsx'
 import { SubmissionQueue } from '@/features/Marketplace/Components/SubmissionQueue/index.tsx'
 import { SubmissionDetails } from '@/features/Marketplace/Components/SubmissionQueue/Components/SubmissionDetails.tsx'
-import type { SubmissionMode } from '@/features/Marketplace/Types/components.types.ts'
+import type {
+    SubmissionDetail,
+    SubmissionMode,
+} from '@/features/Marketplace/Types/components.types.ts'
 import type { RowDetailsDialogProps } from '@/shared/Table/Types/row-details-dialog.types.ts'
 import type { SubmissionStatus } from '@/lib/Marketplace/Types/submission.types.ts'
 import {
@@ -98,9 +101,13 @@ function queueFixture(
 function renderDetails(
     fixture: ReturnType<typeof queueFixture>,
     canAssignOfficial = false,
+    appWithdrawal?: SubmissionDetail['appWithdrawal'],
 ) {
     const { client, userId, mode, submission, root, detail } = fixture
-    client.setQueryData([...root, 'detail', row.id], detail)
+    client.setQueryData([...root, 'detail', row.id], {
+        ...detail,
+        appWithdrawal,
+    })
     return render(
         client,
         <SubmissionDetails
@@ -179,6 +186,31 @@ test('shows an app-scoped resume control only to reviewers', () => {
         },
     )
     expect(renderDetails(developer)).not.toContain('submissions.autoUpdates')
+})
+
+test('shows the withdrawal action or signed-catalog status in published developer details', () => {
+    const developer = queueFixture('developer', 'published')
+    for (const appWithdrawal of [
+        'available',
+        'pending',
+        'withdrawn',
+    ] as const) {
+        const html = renderDetails(developer, false, appWithdrawal)
+        if (appWithdrawal === 'available') {
+            expect(html).toMatch(
+                /<button type="button"[^>]*>submissions\.appWithdrawal\.action<\/button>/,
+            )
+        } else {
+            expect(html).toContain(`submissions.appWithdrawal.${appWithdrawal}`)
+            expect(html).not.toContain('submissions.appWithdrawal.action')
+        }
+    }
+
+    expect(renderDetails(developer)).not.toContain('submissions.appWithdrawal')
+    const review = queueFixture('review', 'published')
+    expect(renderDetails(review, false, 'available')).not.toContain(
+        'submissions.appWithdrawal',
+    )
 })
 
 test('shows a copyable repository registration ID only in published developer details', () => {

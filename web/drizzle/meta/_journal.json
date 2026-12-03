@@ -169,6 +169,13 @@
       "when": 1796251881651,
       "tag": "0023_jittery_klaw",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796333789616,
+      "tag": "0024_odd_pet_avengers",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,10 @@ import {
     catalogPublicationWork,
     catalogPublisherAudience,
 } from '../../../../web/src/lib/Marketplace/catalogPublication.ts'
+import {
+    catalogWithdrawalCapabilityHeader,
+    catalogWithdrawalStatus,
+} from '../../../../web/src/lib/Marketplace/catalogWithdrawal.ts'
 import { readBoundedBytes } from '../../../../web/src/server/Marketplace/Submissions/github.service.ts'
 
 type Request = z.output<typeof catalogPublicationRequest>
@@ -22,6 +26,7 @@ const responses = {
     neverPromoted: catalogPublicationStatus,
     published: catalogPublicationStatus,
     confirmRevocation: catalogPublicationStatus,
+    confirmWithdrawal: catalogWithdrawalStatus,
 } as const
 type PublicationResponses = {
     [K in Operation]: z.output<(typeof responses)[K]>
@@ -83,6 +88,7 @@ export function marketplacePublisher(environment: NodeJS.ProcessEnv) {
                 Authorization: 'Bearer ' + (await identity()),
                 'Content-Type': 'application/json',
                 Accept: 'application/json',
+                [catalogWithdrawalCapabilityHeader]: '1',
             },
             body: JSON.stringify(body),
             redirect: 'error',

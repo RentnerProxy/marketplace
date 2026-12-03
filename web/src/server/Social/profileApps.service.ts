@@ -1,7 +1,8 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '@/db'
 import {
     app_store_entries,
+    marketplaceAppWithdrawals,
     marketplaceSubmissions,
     users,
 } from '@/db/schema.ts'
@@ -87,10 +88,15 @@ export async function getProfileAppsService(
             app_store_entries,
             eq(app_store_entries.appId, marketplaceSubmissions.appId),
         )
+        .leftJoin(
+            marketplaceAppWithdrawals,
+            eq(marketplaceAppWithdrawals.appId, marketplaceSubmissions.appId),
+        )
         .where(
             and(
                 eq(marketplaceSubmissions.submitterId, owner.id),
                 eq(marketplaceSubmissions.status, 'published'),
+                isNull(marketplaceAppWithdrawals.catalogRevision),
             ),
         )
         .orderBy(

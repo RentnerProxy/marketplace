@@ -1,7 +1,9 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { CANDIDATE_PIPELINE as pipeline } from '@/config/submissions.config.ts'
 import { catalogPublisherWorkflow } from '@/lib/Marketplace/catalogPublication.ts'
+import { catalogWithdrawalCapabilityHeader } from '@/lib/Marketplace/catalogWithdrawal.ts'
 import * as rateLimit from '@/server/RateLimit/rateLimit.service.ts'
+import * as withdrawals from '@/server/Marketplace/Submissions/app-withdrawal.service.ts'
 import { handleCatalogPublicationRequest } from '@/server/Marketplace/Submissions/publication-http.service.ts'
 import * as authentication from '@/server/Marketplace/Submissions/publisher-auth.service.ts'
 import * as receipts from '@/server/Marketplace/Submissions/publisher-replay.service.ts'
@@ -109,4 +111,35 @@ test('uses the same refusal for identity, receipt and operation failures', async
         verified.expires,
     )
     expect(queue).toHaveBeenCalledTimes(2)
+})
+
+test('serves withdrawal work only to publishers that support the extended queue', async () => {
+    spyOn(rateLimit, 'enforceRateLimit').mockResolvedValue(undefined)
+    spyOn(
+        authentication,
+        'authenticateCatalogPublisherService',
+    ).mockResolvedValue(verified)
+    spyOn(receipts, 'consumeCatalogPublisherTokenService').mockResolvedValue(
+        true,
+    )
+    const queue = spyOn(
+        publication,
+        'listCatalogPublicationWorkService',
+    ).mockResolvedValue([])
+    const pending = {
+        appId: 'rentnerproxy.greeting',
+        requestedAt: '2026-11-22T15:37:00.000Z',
+    }
+    const appQueue = spyOn(
+        withdrawals,
+        'listPendingAppWithdrawalsService',
+    ).mockResolvedValue([pending])
+    const body = JSON.stringify({ operation: 'queue' })
+    expect(await (await send(body)).json()).toEqual({ items: [] })
+    expect(queue).toHaveBeenCalledWith(false)
+    expect(appQueue).not.toHaveBeenCalled()
+    const modern = await send(body, {
+        [catalogWithdrawalCapabilityHeader]: '1',
+    })
+    expect(await modern.json()).toEqual({ items: [], withdrawals: [pending] })
 })

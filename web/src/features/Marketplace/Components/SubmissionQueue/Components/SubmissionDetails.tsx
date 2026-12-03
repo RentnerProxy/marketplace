@@ -1,9 +1,10 @@
 import type { TranslationKey } from '@/language/translation.ts'
 import { Textarea } from '@rentnerkev/inputs'
-import { Copy } from 'lucide-react'
+import { Copy, PackageX } from 'lucide-react'
 import { useId } from 'react'
 import { CANDIDATE_PIPELINE } from '@/config/submissions.config.ts'
 import useTranslationStore from '@/language/useTranslationStore.ts'
+import SafeDeleteModal from '@/shared/SafeDeleteModal/index.tsx'
 import RowDetailsDialog from '@/shared/Table/RowDetailsDialog.tsx'
 import { useSubmissionDetailsLogic } from '../Hooks/useSubmissionDetailsLogic.ts'
 import type {
@@ -158,7 +159,7 @@ export function SubmissionDetails({
             ? [{ value: 'withdraw', label: 'submissions.withdraw' as const }]
             : []),
     ]
-    return (
+    const details = (
         <RowDetailsDialog
             title={`${submission.appId} ${submission.version}`}
             onClose={onClose}
@@ -225,6 +226,31 @@ export function SubmissionDetails({
                         language={state.language}
                     />
                 )}
+                {state.appWithdrawal && (
+                    <div className="border-t border-border-dark pt-4">
+                        {state.appWithdrawal === 'available' ? (
+                            <button
+                                type="button"
+                                className="marketplace-table-control cursor-pointer disabled:cursor-not-allowed disabled:opacity-55"
+                                disabled={state.actionPending}
+                                onClick={
+                                    handler.handleOpenWithdrawalConfirmation
+                                }
+                            >
+                                {t('submissions.appWithdrawal.action')}
+                            </button>
+                        ) : (
+                            <p
+                                role="status"
+                                className="text-sm text-secondary-text"
+                            >
+                                {t(
+                                    `submissions.appWithdrawal.${state.appWithdrawal}`,
+                                )}
+                            </p>
+                        )}
+                    </div>
+                )}
                 {state.officialAppId && (
                     <OfficialApps appId={state.officialAppId} userId={userId} />
                 )}
@@ -279,5 +305,27 @@ export function SubmissionDetails({
                 )}
             </div>
         </RowDetailsDialog>
+    )
+    return (
+        <>
+            <SafeDeleteModal
+                isOpen={
+                    state.withdrawalConfirmationOpen &&
+                    state.appWithdrawal === 'available'
+                }
+                title={t('submissions.appWithdrawal.action')}
+                description={t('submissions.appWithdrawal.impact')}
+                question={t('submissions.appWithdrawal.question', {
+                    appId: submission.appId,
+                })}
+                confirmLabel={t('submissions.appWithdrawal.action')}
+                confirmIcon={PackageX}
+                confirmingLabel={t('submissions.appWithdrawal.requesting')}
+                isConfirming={state.withdrawalPending}
+                onClose={handler.handleCloseWithdrawalConfirmation}
+                onConfirm={handler.handleConfirmAppWithdrawal}
+            />
+            {details}
+        </>
     )
 }

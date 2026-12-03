@@ -15,6 +15,7 @@ import { assertCurrentNamespace } from './namespace.service.ts'
 import {
     auditedSubmissionWrite,
     changeSubmission,
+    readAppWithdrawal,
     readSubmission,
     submissionEvent,
     type Submission,
@@ -76,6 +77,7 @@ export async function isAutomaticApprovalCurrent(
         !row.automaticRelease ||
         row.approval?.actorId !== automaticCatalogApprovalActorId ||
         !row.automaticApproval ||
+        (await readAppWithdrawal(row.appId, tx)) ||
         (await appAutoUpdatesPaused(row.appId, tx))
     )
         return false
@@ -98,6 +100,7 @@ export async function tryAutomaticApproval(
         row.status !== 'awaitingReview' ||
         !row.automaticRelease ||
         !row.validation ||
+        (await readAppWithdrawal(row.appId)) ||
         (await appAutoUpdatesPaused(row.appId))
     )
         return false

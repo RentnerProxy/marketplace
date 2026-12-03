@@ -87,6 +87,8 @@ export const decisionInput = detailInput.extend({
 
 export const stopInput = detailInput.extend({ revision, reason })
 
+export const appWithdrawalInput = z.strictObject({ appId })
+
 export const appAutoUpdateInput = z.strictObject({ appId })
 
 export const setAppAutoUpdatesInput = appAutoUpdateInput.extend({
