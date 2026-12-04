@@ -138,12 +138,14 @@ export async function exerciseWithdrawalDispatch() {
     } finally {
         dispatch.mockRestore()
         token.mockRestore()
-        await db.delete(auditLogs).where(
-            inArray(
-                sql<string>`${storedSubmissionJson(auditLogs.newValues)}->>'appId'`,
-                appIds,
-            ),
-        )
+        await db
+            .delete(auditLogs)
+            .where(
+                inArray(
+                    sql<string>`${storedSubmissionJson(auditLogs.newValues)}->>'appId'`,
+                    appIds,
+                ),
+            )
         await db.delete(withdrawals).where(eq(withdrawals.claimId, claim.id))
         await db.delete(claims).where(eq(claims.id, claim.id))
     }
