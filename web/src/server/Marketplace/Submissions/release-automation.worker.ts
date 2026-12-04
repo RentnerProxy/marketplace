@@ -197,7 +197,10 @@ export async function dispatchPendingAppWithdrawals(signal: AbortSignal) {
                                     gt(withdrawals.publicationRetryAfter, now),
                                     and(
                                         isNull(withdrawals.catalogRevision),
-                                        gt(withdrawals.publicationDispatchAt, now),
+                                        gt(
+                                            withdrawals.publicationDispatchAt,
+                                            now,
+                                        ),
                                     ),
                                 ),
                             ),
@@ -233,7 +236,10 @@ export async function dispatchPendingAppWithdrawals(signal: AbortSignal) {
                         eq(withdrawals.appId, lease.appId),
                         or(
                             isNull(withdrawals.publicationRetryAfter),
-                            lt(withdrawals.publicationRetryAfter, error.retryAt),
+                            lt(
+                                withdrawals.publicationRetryAfter,
+                                error.retryAt,
+                            ),
                         ),
                     ),
                 )
