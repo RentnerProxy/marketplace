@@ -177,6 +177,7 @@ test('catalog publication builds the locked native signer before issuing credent
     expect(steps[build]?.if).toContain(
         "needs.renew.outputs.targets_due != 'false'",
     )
+    expect(steps[build]?.if).toContain("github.run_attempt != '1'")
     expect(steps[build]?.if).toContain("vars.APP_CATALOG_NEXT_ROOT != ''")
     expect(steps[token]?.if).toBe("steps.build.outcome == 'success'")
 })

@@ -85,10 +85,12 @@ jobs:
               run: bun --no-env-file .github/scripts/release/app-catalog/run.ts check-queue
             - name: Build the catalog tools before signing credentials are issued
               id: build
+              # A partial rerun can reuse renewal outputs from an earlier attempt.
               if: >-
                   steps.queue.outputs.has_work == 'true' ||
                   needs.renew.result != 'success' ||
                   needs.renew.outputs.targets_due != 'false' ||
+                  github.run_attempt != '1' ||
                   vars.APP_CATALOG_NEXT_ROOT != ''
               uses: ./.github/actions/native-tools
               with:
