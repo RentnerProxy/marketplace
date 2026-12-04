@@ -154,6 +154,9 @@ export const marketplaceAppWithdrawals = appSchema.table(
         publicationDispatchAt: timestamp('publication_dispatch_at', {
             withTimezone: true,
         }),
+        publicationRetryAfter: timestamp('publication_retry_after', {
+            withTimezone: true,
+        }),
     },
     (table) => [
         index('marketplace_app_withdrawal_pending_idx')
@@ -162,6 +165,9 @@ export const marketplaceAppWithdrawals = appSchema.table(
         index('marketplace_app_withdrawal_dispatch_idx')
             .on(table.publicationDispatchAt)
             .where(sql`${table.publicationDispatchAt} is not null`),
+        index('marketplace_app_withdrawal_retry_after_idx')
+            .on(table.publicationRetryAfter)
+            .where(sql`${table.publicationRetryAfter} is not null`),
     ],
 )
 

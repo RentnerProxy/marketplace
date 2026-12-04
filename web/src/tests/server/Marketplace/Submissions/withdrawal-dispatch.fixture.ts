@@ -27,11 +27,12 @@ export async function exerciseWithdrawalDispatch() {
         (_, index) => makeWithdrawal(index),
     )
     const fresh = makeWithdrawal(queued.length)
+    const later = makeWithdrawal(queued.length + 1)
     const requests = queued.map(({ appId, requestedAt }) => ({
         appId,
         requestedAt: requestedAt.toISOString(),
     }))
-    const appIds = [...queued, fresh].map(({ appId }) => appId)
+    const appIds = [...queued, fresh, later].map(({ appId }) => appId)
     const pending = requests.slice(1)
     function makeWithdrawal(index: number) {
         return {
@@ -99,42 +100,62 @@ export async function exerciseWithdrawalDispatch() {
 
         // A successor can retry when a run misses the queue or never confirms.
         await expireLease()
-        const retryAfterSeconds = 1_200
-        const retryNotBefore = Date.now() + retryAfterSeconds * 1_000
-        dispatch.mockResolvedValueOnce(
-            new Response(null, {
-                status: 429,
-                headers: { 'retry-after': String(retryAfterSeconds) },
-            }),
-        )
-        await expect(reconcile()).rejects.toMatchObject({ status: 429 })
-        const backedOff = (await readLeases()).slice(1)
-        expect(backedOff).toHaveLength(pending.length)
-        for (const { retryAt } of backedOff) {
-            expect(retryAt?.getTime()).toBeGreaterThanOrEqual(retryNotBefore)
-        }
-        await reconcile()
+        await Promise.all([reconcile(), reconcile()])
         expect(dispatch).toHaveBeenCalledTimes(2)
+        expect(await listPendingAppWithdrawalsService()).toEqual(pending)
 
         await expireLease()
-        await Promise.all([reconcile(), reconcile()])
-        expect(dispatch).toHaveBeenCalledTimes(3)
-        expect(await listPendingAppWithdrawalsService()).toEqual(pending)
-        await Promise.all(
-            pending.map((request, index) =>
-                confirmAppWithdrawalService({
-                    ...request,
-                    catalogRevision: 11 + index,
-                }),
+        const retryAfterSeconds = 60
+        const retryNotBefore = Date.now() + retryAfterSeconds * 1_000
+        dispatch.mockImplementationOnce(
+            Object.assign(
+                async () => {
+                    // A publisher already in flight can confirm the whole batch.
+                    await Promise.all(
+                        pending.map((request, index) =>
+                            confirmAppWithdrawalService({
+                                ...request,
+                                catalogRevision: 11 + index,
+                            }),
+                        ),
+                    )
+                    return new Response(null, {
+                        status: 429,
+                        headers: { 'retry-after': String(retryAfterSeconds) },
+                    })
+                },
+                { preconnect: originalFetch.preconnect },
             ),
         )
+        await expect(reconcile()).rejects.toMatchObject({ status: 429 })
+        expect(await listPendingAppWithdrawalsService()).toEqual([])
+        const [anchor] = await db
+            .select({ retryAfter: withdrawals.publicationRetryAfter })
+            .from(withdrawals)
+            .where(eq(withdrawals.appId, pending[0].appId))
+        expect(anchor.retryAfter?.getTime()).toBeGreaterThanOrEqual(
+            retryNotBefore,
+        )
+        await db.insert(withdrawals).values(fresh)
         await reconcile()
         expect(dispatch).toHaveBeenCalledTimes(3)
 
-        // A fresh request can dispatch as soon as the previous batch is confirmed.
-        await db.insert(withdrawals).values(fresh)
+        await db
+            .update(withdrawals)
+            .set({ publicationRetryAfter: new Date(0) })
+            .where(eq(withdrawals.appId, pending[0].appId))
         await Promise.all([reconcile(), reconcile()])
         expect(dispatch).toHaveBeenCalledTimes(4)
+
+        // A successful batch releases the next request as soon as it is confirmed.
+        await confirmAppWithdrawalService({
+            appId: fresh.appId,
+            requestedAt: fresh.requestedAt.toISOString(),
+            catalogRevision: 11 + pending.length,
+        })
+        await db.insert(withdrawals).values(later)
+        await reconcile()
+        expect(dispatch).toHaveBeenCalledTimes(5)
     } finally {
         dispatch.mockRestore()
         token.mockRestore()

@@ -4,6 +4,7 @@ import {
     gt,
     inArray,
     isNull,
+    lt,
     lte,
     notExists,
     or,
@@ -192,9 +193,12 @@ export async function dispatchPendingAppWithdrawals(signal: AbortSignal) {
                             .select({ active: sql`1` })
                             .from(withdrawals)
                             .where(
-                                and(
-                                    isNull(withdrawals.catalogRevision),
-                                    gt(withdrawals.publicationDispatchAt, now),
+                                or(
+                                    gt(withdrawals.publicationRetryAfter, now),
+                                    and(
+                                        isNull(withdrawals.catalogRevision),
+                                        gt(withdrawals.publicationDispatchAt, now),
+                                    ),
                                 ),
                             ),
                     ),
@@ -203,14 +207,15 @@ export async function dispatchPendingAppWithdrawals(signal: AbortSignal) {
             .orderBy(withdrawals.requestedAt, withdrawals.appId)
             .limit(catalogWithdrawalQueueLimit)
             .for('update')
-        if (!batch.length) return undefined
+        const [anchor] = batch
+        if (!anchor) return undefined
         const appIds = batch.map(({ appId }) => appId)
         const retryAt = new Date(Date.now() + WITHDRAWAL_DISPATCH_RETRY_MS)
         await tx
             .update(withdrawals)
             .set({ publicationDispatchAt: retryAt })
             .where(inArray(withdrawals.appId, appIds))
-        return { appIds, retryAt }
+        return anchor
     })
     if (!lease || signal.aborted) return
     try {
@@ -218,19 +223,18 @@ export async function dispatchPendingAppWithdrawals(signal: AbortSignal) {
         // Keep retrying while any withdrawal still needs publisher confirmation.
         await requestCatalogPublication(token)
     } catch (error) {
-        if (
-            error instanceof GitHubRequestError &&
-            error.retryAt &&
-            error.retryAt > lease.retryAt
-        ) {
+        if (error instanceof GitHubRequestError && error.retryAt) {
+            // A GitHub cooldown applies even if another run confirms the batch.
             await db
                 .update(withdrawals)
-                .set({ publicationDispatchAt: error.retryAt })
+                .set({ publicationRetryAfter: error.retryAt })
                 .where(
                     and(
-                        inArray(withdrawals.appId, lease.appIds),
-                        isNull(withdrawals.catalogRevision),
-                        eq(withdrawals.publicationDispatchAt, lease.retryAt),
+                        eq(withdrawals.appId, lease.appId),
+                        or(
+                            isNull(withdrawals.publicationRetryAfter),
+                            lt(withdrawals.publicationRetryAfter, error.retryAt),
+                        ),
                     ),
                 )
         }
