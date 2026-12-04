@@ -119,15 +119,17 @@ export async function refreshDistributionCatalog(
         },
     )
     const files = await core.renew(trusted)
-    if (!files.size) return
-    await promoteVerifiedMetadata(
-        core,
-        distribution,
-        root,
-        head,
-        trusted,
-        files,
-    )
+    if (files.size) {
+        await promoteVerifiedMetadata(
+            core,
+            distribution,
+            root,
+            head,
+            trusted,
+            files,
+        )
+    }
+    return trusted.targetsDue
 }
 
 export async function maintainDistributionCatalog(

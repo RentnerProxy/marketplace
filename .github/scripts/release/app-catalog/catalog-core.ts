@@ -8,7 +8,7 @@ import type { Catalog } from '@rentnerproxy/app-contracts'
 type SigningKey = string | Uint8Array
 export type RenewalKeys = { snapshot: SigningKey; timestamp: SigningKey }
 export type SigningKeys = RenewalKeys & { targets: SigningKey }
-export type TrustedCatalog = { catalog: Catalog }
+export type TrustedCatalog = { catalog: Catalog; targetsDue: boolean }
 
 type CatalogRead = (
     path: string,
@@ -66,6 +66,7 @@ const responseSchema = z.discriminatedUnion('type', [
     z.strictObject({
         type: z.literal('catalog'),
         generation: generationSchema,
+        targetsDue: z.boolean(),
     }),
     z.strictObject({
         type: z.literal('files'),
@@ -439,7 +440,10 @@ export function openCatalogCore(keys?: SigningKeys | RenewalKeys): CatalogCore {
                     if (reply.type === 'catalog') {
                         // oxlint-disable-next-line no-await-in-loop -- the catalog bytes follow the result
                         const bytes = await receiveFrame(maxCatalogBytes)
-                        const state = { catalog: catalogFromBytes(bytes) }
+                        const state = {
+                            catalog: catalogFromBytes(bytes),
+                            targetsDue: reply.targetsDue,
+                        }
                         checkpoint = { state, generation: reply.generation }
                         return state
                     }

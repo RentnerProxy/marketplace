@@ -150,19 +150,36 @@ test('CI preserves language, coverage and native contract checks and isolates Po
 test('catalog publication builds the locked native signer before issuing credentials', async () => {
     const publication = await workflow('app-catalog-publish')
     const steps = publication.jobs.publish!.steps
-    const build = steps.findIndex((step) =>
-        step.run?.includes(
-            'cargo build --locked --release -p marketplace-app-catalog',
-        ),
-    )
+    const queue = steps.findIndex((step) => step.id === 'queue')
+    const build = steps.findIndex((step) => step.id === 'build')
     const token = steps.findIndex((step) => step.id === 'distribution')
     const publish = steps.findIndex((step) =>
         step.run?.endsWith('app-catalog/sign.sh publish'),
     )
-    expect(build).toBeGreaterThanOrEqual(0)
+    expect(queue).toBeGreaterThanOrEqual(0)
+    expect(build).toBeGreaterThan(queue)
     expect(token).toBeGreaterThan(build)
     expect(publish).toBeGreaterThan(token)
     expect(steps[build]?.env).toBeUndefined()
+    expect(steps[queue]).toMatchObject({
+        run: 'bun --no-env-file .github/scripts/release/app-catalog/run.ts check-queue',
+        if: "vars.APP_CATALOG_ENABLED == 'true'",
+    })
+    expect(steps[build]).toMatchObject({
+        uses: './.github/actions/native-tools',
+        with: {
+            'package-set':
+                "${{ steps.queue.outputs.has_work == 'true' && 'catalog-publisher' || 'catalog' }}",
+        },
+    })
+    expect(steps[build]?.if).toContain("steps.queue.outputs.has_work == 'true'")
+    expect(steps[build]?.if).toContain("needs.renew.result != 'success'")
+    expect(steps[build]?.if).toContain(
+        "needs.renew.outputs.targets_due != 'false'",
+    )
+    expect(steps[build]?.if).toContain("github.run_attempt != '1'")
+    expect(steps[build]?.if).toContain("vars.APP_CATALOG_NEXT_ROOT != ''")
+    expect(steps[token]?.if).toBe("steps.build.outcome == 'success'")
 })
 
 test('catalog metadata renewal needs neither the Marketplace nor the publication switch', async () => {
@@ -171,11 +188,7 @@ test('catalog metadata renewal needs neither the Marketplace nor the publication
     const publicationJob = publication.jobs.publish!
     const steps = publicationJob.steps
     const token = renewal.steps.findIndex((step) => step.id === 'distribution')
-    const build = renewal.steps.findIndex((step) =>
-        step.run?.includes(
-            'cargo build --locked --release -p marketplace-app-catalog',
-        ),
-    )
+    const build = renewal.steps.findIndex((step) => step.id === 'build')
     const refresh = renewal.steps.findIndex((step) =>
         step.run?.endsWith('app-catalog/sign.sh refresh'),
     )
@@ -186,8 +199,15 @@ test('catalog metadata renewal needs neither the Marketplace nor the publication
         step.run?.endsWith('app-catalog/sign.sh publish'),
     )
     expect(build).toBeGreaterThanOrEqual(0)
+    expect(renewal.steps[build]).toMatchObject({
+        uses: './.github/actions/native-tools',
+        with: { 'package-set': 'catalog' },
+    })
     expect(token).toBeGreaterThan(build)
     expect(refresh).toBeGreaterThan(token)
+    expect(renewal.outputs).toEqual({
+        targets_due: '${{ steps.refresh.outputs.targets_due }}',
+    })
     expect(maintain).toBeGreaterThanOrEqual(0)
     expect(publish).toBeGreaterThan(maintain)
     expect(JSON.stringify(publicationJob)).not.toMatch(
@@ -215,7 +235,8 @@ test('catalog metadata renewal needs neither the Marketplace nor the publication
     expect(publicationJob.if).toContain("github.ref == 'refs/heads/main'")
     for (const index of [maintain, publish])
         expect(steps[index]?.env).toHaveProperty('APP_CATALOG_TARGETS_KEY')
-    expect(steps[publish]?.if).toBe("vars.APP_CATALOG_ENABLED == 'true'")
+    expect(steps[maintain]?.if).toBe("steps.build.outcome == 'success'")
+    expect(steps[publish]?.if).toBe("steps.queue.outputs.has_work == 'true'")
 
     const launcher = await read('.github/scripts/release/app-catalog/sign.sh')
     expect(launcher).toContain("printf '%s\\0'")

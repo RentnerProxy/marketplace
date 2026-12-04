@@ -70,6 +70,12 @@ runs:
                       packages=(-p marketplace-tooling -p marketplace-app-pipeline)
                       executables=(marketplace-tooling marketplace-app-pipeline)
                       ;;
+                  catalog)
+                      packages=(-p marketplace-app-catalog)
+                      ;;
+                  catalog-publisher)
+                      packages=(-p marketplace-app-catalog -p marketplace-app-pipeline)
+                      ;;
                   *) exit 1 ;;
               esac
 
