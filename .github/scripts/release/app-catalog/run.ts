@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { commit, githubId } from '@rentnerproxy/app-contracts/schemas'
@@ -11,7 +11,10 @@ import {
     type CatalogCore,
 } from './catalog-core.ts'
 import { createDistribution } from './distribution.ts'
-import { marketplacePublisher } from './marketplace.ts'
+import {
+    catalogPublicationHasWork,
+    marketplacePublisher,
+} from './marketplace.ts'
 import {
     maintainDistributionCatalog,
     publishCatalogQueue,
@@ -138,11 +141,17 @@ async function refreshCatalog(core: CatalogCore, root: Buffer) {
     const distribution = createDistribution(
         setting('APP_CATALOG_DISTRIBUTION_TOKEN'),
     )
+    let targetsDue: boolean
     try {
-        await refreshDistributionCatalog(core, distribution, root)
+        targetsDue = await refreshDistributionCatalog(core, distribution, root)
     } catch (error) {
         throw new MetadataRefreshError(error)
     }
+    if (process.env.GITHUB_OUTPUT)
+        await appendFile(
+            process.env.GITHUB_OUTPUT,
+            `targets_due=${targetsDue}\n`,
+        )
     console.log('Signed catalog metadata is current')
 }
 
@@ -189,17 +198,31 @@ async function publishCatalog(core: CatalogCore, root: Buffer) {
     console.log('Marketplace publication queue processed')
 }
 
+async function checkPublicationQueue() {
+    const hasWork = await catalogPublicationHasWork(process.env).catch(() => {
+        console.warn(
+            'Marketplace queue probe failed. The publisher will retry.',
+        )
+        return true
+    })
+    await appendFile(setting('GITHUB_OUTPUT'), `has_work=${hasWork}\n`)
+}
+
 async function main() {
     const [command, destination, ...rest] = process.argv.slice(2)
     if (
         rest.length ||
-        !['bootstrap', 'refresh', 'maintain', 'publish'].includes(
-            command ?? '',
-        ) ||
+        ![
+            'bootstrap',
+            'refresh',
+            'maintain',
+            'publish',
+            'check-queue',
+        ].includes(command ?? '') ||
         (command === 'bootstrap' ? !destination : destination !== undefined)
     )
         throw new Error(
-            'Expected bootstrap <new-directory>, refresh, maintain or publish',
+            'Expected bootstrap <new-directory>, refresh, maintain, publish or check-queue',
         )
     if (
         command === 'bootstrap' &&
@@ -210,6 +233,7 @@ async function main() {
         throw new Error('Invalid bootstrap destination directory')
 
     if (command !== 'bootstrap') await requireCatalogWorkflow()
+    if (command === 'check-queue') return checkPublicationQueue()
     if (command === 'refresh' && process.env.GITHUB_EVENT_NAME !== 'schedule')
         throw new Error('Catalog renewal requires a scheduled workflow run')
     const root = rootBytes(setting('APP_CATALOG_TRUSTED_ROOT'))
