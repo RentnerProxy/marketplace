@@ -20,6 +20,8 @@ jobs:
         environment: app-catalog-publishing
         permissions:
             contents: read
+        outputs:
+            targets_due: ${{ steps.refresh.outputs.targets_due }}
         steps:
             - &checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,13 +37,14 @@ jobs:
               env:
                   BUN_FEATURE_FLAG_DISABLE_NATIVE_DEPENDENCY_LINKER: '1'
             - name: Build the catalog core before credentials are issued
-              working-directory: core
-              run: |
-                  rustup toolchain install 1.100.0 --profile minimal
-                  cargo build --locked --release -p marketplace-app-catalog
+              id: build
+              uses: ./.github/actions/native-tools
+              with:
+                  package-set: catalog
             - &distribution
               name: Issue a short-lived distribution-only token
               id: distribution
+              if: steps.build.outcome == 'success'
               uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               with:
                   client-id: ${{ vars.APP_CATALOG_GITHUB_APP_CLIENT_ID }}
@@ -51,6 +54,7 @@ jobs:
                   permission-administration: read
                   permission-contents: write
             - name: Renew signed metadata from the public distribution
+              id: refresh
               env:
                   APP_CATALOG_DISTRIBUTION_TOKEN: ${{ steps.distribution.outputs.token }}
                   APP_CATALOG_TRUSTED_ROOT: ${{ vars.APP_CATALOG_TRUSTED_ROOT }}
@@ -75,13 +79,25 @@ jobs:
             - *checkout
             - *bun
             - *install
-            - name: Build the catalog core before credentials are issued
-              working-directory: core
-              run: |
-                  rustup toolchain install 1.100.0 --profile minimal
-                  cargo build --locked --release -p marketplace-app-catalog -p marketplace-app-pipeline
+            - name: Check for queued publication work
+              id: queue
+              if: vars.APP_CATALOG_ENABLED == 'true'
+              run: bun --no-env-file .github/scripts/release/app-catalog/run.ts check-queue
+            - name: Build the catalog tools before signing credentials are issued
+              id: build
+              # A partial rerun can reuse renewal outputs from an earlier attempt.
+              if: >-
+                  steps.queue.outputs.has_work == 'true' ||
+                  needs.renew.result != 'success' ||
+                  needs.renew.outputs.targets_due != 'false' ||
+                  github.run_attempt != '1' ||
+                  vars.APP_CATALOG_NEXT_ROOT != ''
+              uses: ./.github/actions/native-tools
+              with:
+                  package-set: ${{ steps.queue.outputs.has_work == 'true' && 'catalog-publisher' || 'catalog' }}
             - *distribution
             - name: Maintain the targets role and pending root
+              if: steps.build.outcome == 'success'
               env:
                   APP_CATALOG_DISTRIBUTION_TOKEN: ${{ steps.distribution.outputs.token }}
                   APP_CATALOG_TRUSTED_ROOT: ${{ vars.APP_CATALOG_TRUSTED_ROOT }}
@@ -91,7 +107,7 @@ jobs:
                   APP_CATALOG_TIMESTAMP_KEY: ${{ secrets.APP_CATALOG_TIMESTAMP_KEY }}
               run: bash .github/scripts/release/app-catalog/sign.sh maintain
             - name: Verify, publish and reconcile
-              if: vars.APP_CATALOG_ENABLED == 'true'
+              if: steps.queue.outputs.has_work == 'true'
               env:
                   GH_TOKEN: ${{ github.token }}
                   APP_CATALOG_DISTRIBUTION_TOKEN: ${{ steps.distribution.outputs.token }}

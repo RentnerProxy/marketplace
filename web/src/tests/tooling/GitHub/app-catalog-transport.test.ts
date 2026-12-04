@@ -1,6 +1,9 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { catalogPublisherAudience } from '@/lib/Marketplace/catalogPublication.ts'
-import { marketplacePublisher } from '../../../../../.github/scripts/release/app-catalog/marketplace.ts'
+import {
+    catalogPublicationHasWork,
+    marketplacePublisher,
+} from '../../../../../.github/scripts/release/app-catalog/marketplace.ts'
 
 const environment = {
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'test-identity-request-token',
@@ -53,5 +56,49 @@ test('publisher uses a fresh GitHub OIDC token for each public HTTPS POST', asyn
     expect(fetch.mock.calls[2]?.[0]).toEqual(identityUrl)
     expect(fetch.mock.calls[3]?.[1]).toMatchObject({
         headers: { Authorization: 'Bearer header.nextclaims.signature' },
+    })
+})
+
+test.each([
+    { name: 'empty queue', queue: { items: [] }, hasWork: false },
+    {
+        name: 'approval',
+        queue: {
+            items: [
+                {
+                    submissionId: '00000000-0000-4000-8000-000000000001',
+                    approvalRevision: 1,
+                    revision: 1,
+                    kind: 'publish',
+                    run: null,
+                },
+            ],
+        },
+        hasWork: true,
+    },
+    {
+        name: 'withdrawal without an approval',
+        queue: {
+            items: [],
+            withdrawals: [
+                {
+                    appId: 'rentnerproxy.catalog-test',
+                    requestedAt: '2026-12-03T22:00:00.000Z',
+                },
+            ],
+        },
+        hasWork: true,
+    },
+])('publication queue probe handles $name', async ({ queue, hasWork }) => {
+    const fetch = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+            Response.json({ value: 'header.claims.signature' }),
+        )
+        .mockResolvedValueOnce(Response.json(queue))
+
+    expect(await catalogPublicationHasWork(environment)).toBe(hasWork)
+    expect(fetch.mock.calls[1]?.[1]).toMatchObject({
+        headers: { 'x-rentnerproxy-catalog-withdrawals': '1' },
+        body: JSON.stringify({ operation: 'queue' }),
     })
 })

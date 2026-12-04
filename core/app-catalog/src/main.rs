@@ -153,9 +153,10 @@ impl<R: BufRead, W: Write> Worker<R, W> {
         if let Some(error) = failure {
             return Err(error);
         }
-        let (catalog, metadata) = match result.and_then(|catalog| {
+        let (catalog, metadata, targets_due) = match result.and_then(|catalog| {
             let metadata = metadata.verified()?;
-            Ok((catalog, metadata))
+            let targets_due = metadata.targets_due(now, next_root.as_deref())?;
+            Ok((catalog, metadata, targets_due))
         }) {
             Ok(state) => state,
             Err(error) => return self.send_error(&error),
@@ -167,7 +168,10 @@ impl<R: BufRead, W: Write> Worker<R, W> {
         if generation > MAX_GENERATION || catalog.catalog_bytes().len() > CATALOG_LIMIT {
             return Err(invalid_frame());
         }
-        self.pipe.send_control(Reply::Catalog { generation })?;
+        self.pipe.send_control(Reply::Catalog {
+            generation,
+            targets_due,
+        })?;
         self.pipe.send_bytes(catalog.catalog_bytes())?;
         self.trusted = Some(Checkpoint {
             generation,

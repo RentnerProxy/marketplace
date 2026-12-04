@@ -174,7 +174,7 @@ fn renews_only_snapshot_and_timestamp_with_two_role_keys() {
     let now = "2026-11-06T01:00:00Z";
     assert_eq!(
         worker.read_at(&root, &files, now, true),
-        json!({"type": "catalog", "generation": 1})
+        json!({"type": "catalog", "generation": 1, "targetsDue": false})
     );
     let catalog = worker.receive_bytes(16 * 1024 * 1024);
     worker.update(1, b"", None, &Files::new());
@@ -188,7 +188,7 @@ fn renews_only_snapshot_and_timestamp_with_two_role_keys() {
     files.extend(changes);
     assert_eq!(
         worker.read_at(&root, &files, now, false),
-        json!({"type": "catalog", "generation": 2})
+        json!({"type": "catalog", "generation": 2, "targetsDue": false})
     );
     assert_eq!(worker.receive_bytes(16 * 1024 * 1024), catalog);
     worker.send(json!({"type": "renew", "generation": 2, "now": now}));
@@ -196,8 +196,8 @@ fn renews_only_snapshot_and_timestamp_with_two_role_keys() {
 
     let maintenance = "2027-01-26T00:00:00Z";
     assert_eq!(
-        worker.read_at(&root, &files, maintenance, true)["type"],
-        "catalog"
+        worker.read_at(&root, &files, maintenance, true),
+        json!({"type": "catalog", "generation": 3, "targetsDue": true})
     );
     worker.receive_bytes(16 * 1024 * 1024);
     worker.send(json!({"type": "renew", "generation": 3, "now": maintenance}));
@@ -314,7 +314,7 @@ fn worker_keeps_the_verified_checkpoint_until_it_reads_the_promoted_files() {
 
     assert_eq!(
         worker.read(root, &previous),
-        json!({"type": "catalog", "generation": 1})
+        json!({"type": "catalog", "generation": 1, "targetsDue": false})
     );
     let previous_catalog = worker.receive_bytes(16 * 1024 * 1024);
     assert_eq!(
@@ -348,7 +348,7 @@ fn worker_keeps_the_verified_checkpoint_until_it_reads_the_promoted_files() {
     promoted.extend(changes);
     assert_eq!(
         worker.read(root, &promoted),
-        json!({"type": "catalog", "generation": 2})
+        json!({"type": "catalog", "generation": 2, "targetsDue": false})
     );
     assert_eq!(worker.receive_bytes(16 * 1024 * 1024), catalog);
     assert_error(&worker.read(root, &previous), "rollback");
@@ -376,7 +376,7 @@ fn read_only_worker_recovers_from_a_missing_file_but_stops_on_an_oversized_frame
     worker.error("Catalog file source failed");
     assert_eq!(
         worker.read(root, &files),
-        json!({"type": "catalog", "generation": 1})
+        json!({"type": "catalog", "generation": 1, "targetsDue": false})
     );
     worker.receive_bytes(16 * 1024 * 1024);
     worker.update(1, b"", None, &Files::new());

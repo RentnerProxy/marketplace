@@ -67,7 +67,7 @@ pub enum Command {
 pub enum Reply<'a> {
     Ready,
     Request { path: &'a str, max_bytes: usize },
-    Catalog { generation: u64 },
+    Catalog { generation: u64, targets_due: bool },
     Files { count: usize },
     Error { message: &'a str },
 }

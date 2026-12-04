@@ -42,6 +42,14 @@ export class PublicationResponseError extends Error {
 
 const endpoint = `https://market.rentner.dev${catalogPublicationPath}`
 
+export async function catalogPublicationHasWork(
+    environment: NodeJS.ProcessEnv,
+) {
+    const request = marketplacePublisher(environment)
+    const { items, withdrawals } = await request({ operation: 'queue' })
+    return items.length > 0 || (withdrawals?.length ?? 0) > 0
+}
+
 export function marketplacePublisher(environment: NodeJS.ProcessEnv) {
     const requestToken = environment.ACTIONS_ID_TOKEN_REQUEST_TOKEN
     const requestUrl = environment.ACTIONS_ID_TOKEN_REQUEST_URL
