@@ -1,0 +1,2 @@
+ALTER TABLE "marketplace"."marketplace_app_withdrawals" ADD COLUMN "publication_retry_after" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "marketplace_app_withdrawal_retry_after_idx" ON "marketplace"."marketplace_app_withdrawals" USING btree ("publication_retry_after") WHERE "marketplace"."marketplace_app_withdrawals"."publication_retry_after" is not null;

@@ -19,6 +19,8 @@ export const CANDIDATE_PIPELINE = {
 
 export const SUBMISSION_PAGE_SIZE = 20
 
+export const WITHDRAWAL_DISPATCH_RETRY_MS = 15 * 60_000
+
 export const MARKETPLACE_AUTO_UPDATES = {
     releasePollMs: 10 * 60_000,
     pinsPerPoll: 3,

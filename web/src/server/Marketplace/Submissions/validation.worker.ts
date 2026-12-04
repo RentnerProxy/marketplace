@@ -33,6 +33,7 @@ import { assertCurrentNamespace } from './namespace.service.ts'
 import { verifyRepositoryClaim } from './ownership.service.ts'
 import {
     dispatchApprovedCatalogPublication,
+    dispatchPendingAppWithdrawals,
     pollRegisteredMarketplaceRelease,
 } from './release-automation.worker.ts'
 import { processNextReleaseNotificationService } from './release-notification.service.ts'
@@ -348,6 +349,10 @@ export async function runCandidateValidationWorker(
                   run(
                       dispatchApprovedCatalogPublication,
                       'marketplace.publication.dispatch_unavailable',
+                  ),
+                  run(
+                      dispatchPendingAppWithdrawals,
+                      'marketplace.withdrawal.dispatch_unavailable',
                   ),
               ]
             : []),

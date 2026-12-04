@@ -1,11 +1,27 @@
-import { and, eq, inArray, lte, or, sql } from 'drizzle-orm'
+import {
+    and,
+    eq,
+    gt,
+    inArray,
+    isNull,
+    lt,
+    lte,
+    notExists,
+    or,
+    sql,
+} from 'drizzle-orm'
 import {
     CANDIDATE_PIPELINE as pipeline,
     MARKETPLACE_AUTO_UPDATES as updates,
+    WITHDRAWAL_DISPATCH_RETRY_MS,
 } from '@/config/submissions.config.ts'
 import { db } from '@/db'
-import { marketplaceSubmissions as submissions } from '@/db/schema.ts'
+import {
+    marketplaceAppWithdrawals as withdrawals,
+    marketplaceSubmissions as submissions,
+} from '@/db/schema.ts'
 import { catalogPublisherWorkflow } from '@/lib/Marketplace/catalogPublication.ts'
+import { catalogWithdrawalQueueLimit } from '@/lib/Marketplace/catalogWithdrawal.ts'
 import { leaseRegisteredAppForReleasePoll } from './auto-update-settings.service.ts'
 import { candidateInstallationGitHubToken } from './github-credentials.service.ts'
 import {
@@ -151,4 +167,83 @@ export async function requestCatalogPublication(token: string) {
     void response.body?.cancel().catch(() => undefined)
     if (!response.ok)
         throw new GitHubRequestError(response.status, response.headers)
+}
+
+export async function dispatchPendingAppWithdrawals(signal: AbortSignal) {
+    if (signal.aborted) return
+    const token = await candidateInstallationGitHubToken()
+    if (!token || signal.aborted) return
+    const lease = await db.transaction(async (tx) => {
+        // A single workflow dispatch covers one publisher batch across workers.
+        const [gate] = await tx
+            .select({ acquired: sql<boolean>`dispatch_gate.acquired` })
+            .from(
+                sql`(select pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext('marketplace:withdrawal-dispatch')) as acquired) dispatch_gate`,
+            )
+        if (!gate?.acquired) return undefined
+        const now = new Date()
+        const batch = await tx
+            .select({ appId: withdrawals.appId })
+            .from(withdrawals)
+            .where(
+                and(
+                    isNull(withdrawals.catalogRevision),
+                    notExists(
+                        tx
+                            .select({ active: sql`1` })
+                            .from(withdrawals)
+                            .where(
+                                or(
+                                    gt(withdrawals.publicationRetryAfter, now),
+                                    and(
+                                        isNull(withdrawals.catalogRevision),
+                                        gt(
+                                            withdrawals.publicationDispatchAt,
+                                            now,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                    ),
+                ),
+            )
+            .orderBy(withdrawals.requestedAt, withdrawals.appId)
+            .limit(catalogWithdrawalQueueLimit)
+            .for('update')
+        const [anchor] = batch
+        if (!anchor) return undefined
+        const appIds = batch.map(({ appId }) => appId)
+        const retryAt = new Date(Date.now() + WITHDRAWAL_DISPATCH_RETRY_MS)
+        await tx
+            .update(withdrawals)
+            .set({ publicationDispatchAt: retryAt })
+            .where(inArray(withdrawals.appId, appIds))
+        return anchor
+    })
+    if (!lease || signal.aborted) return
+    try {
+        // GitHub accepting the dispatch does not mean a run inspected the queue.
+        // Keep retrying while any withdrawal still needs publisher confirmation.
+        await requestCatalogPublication(token)
+    } catch (error) {
+        if (error instanceof GitHubRequestError && error.retryAt) {
+            // A GitHub cooldown applies even if another run confirms the batch.
+            await db
+                .update(withdrawals)
+                .set({ publicationRetryAfter: error.retryAt })
+                .where(
+                    and(
+                        eq(withdrawals.appId, lease.appId),
+                        or(
+                            isNull(withdrawals.publicationRetryAfter),
+                            lt(
+                                withdrawals.publicationRetryAfter,
+                                error.retryAt,
+                            ),
+                        ),
+                    ),
+                )
+        }
+        throw error
+    }
 }

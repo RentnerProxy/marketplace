@@ -30,6 +30,8 @@ const { exerciseSubmissionLifecycle } =
     await import('./submission-lifecycle.fixture.ts')
 const { exerciseReleaseNotificationLifecycle } =
     await import('./release-notification-lifecycle.fixture.ts')
+const { exerciseWithdrawalDispatch } =
+    await import('./withdrawal-dispatch.fixture.ts')
 
 beforeAll(async () => {
     await migrate(db, { migrationsFolder: './web/drizzle' })
@@ -112,6 +114,11 @@ test('exposes a developer registration ID only while its published claim is acti
 test(
     'deduplicates and retries release notifications before switching the verified registration off polling',
     exerciseReleaseNotificationLifecycle,
+)
+
+test(
+    'coalesces withdrawal publication dispatches and retries until confirmation',
+    exerciseWithdrawalDispatch,
 )
 
 test('times out a submitted build when the GitHub App key is unavailable', async () => {
