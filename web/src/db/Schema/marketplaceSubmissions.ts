@@ -151,11 +151,17 @@ export const marketplaceAppWithdrawals = appSchema.table(
             withTimezone: true,
         }).notNull(),
         catalogRevision: bigint('catalog_revision', { mode: 'number' }),
+        publicationDispatchAt: timestamp('publication_dispatch_at', {
+            withTimezone: true,
+        }),
     },
     (table) => [
         index('marketplace_app_withdrawal_pending_idx')
             .on(table.requestedAt, table.appId)
             .where(sql`${table.catalogRevision} is null`),
+        index('marketplace_app_withdrawal_dispatch_idx')
+            .on(table.publicationDispatchAt)
+            .where(sql`${table.publicationDispatchAt} is not null`),
     ],
 )
 
