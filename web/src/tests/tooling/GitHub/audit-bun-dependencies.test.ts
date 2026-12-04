@@ -56,6 +56,7 @@ test('the audit rejects an unpatched parser and an additional locked copy', asyn
     try {
         const root = pathToFileURL(directory + '/')
         const locked = { ...declarations, packages: { picomatch: [pin] } }
+        const fixturePatch = await readFile(new URL(patch, repo))
         await Promise.all([
             mkdir(new URL('patches/', root)),
             mkdir(new URL(storePath + '/lib/', root), { recursive: true }),
@@ -66,10 +67,7 @@ test('the audit rejects an unpatched parser and an additional locked copy', asyn
                 JSON.stringify(declarations),
             ),
             writeFile(new URL('bun.lock', root), JSON.stringify(locked)),
-            writeFile(
-                new URL(patch, root),
-                await readFile(new URL(patch, repo)),
-            ),
+            writeFile(new URL(patch, root), fixturePatch),
             writeFile(
                 new URL(storePath + '/lib/parse.js', root),
                 'unpatched fixture',
