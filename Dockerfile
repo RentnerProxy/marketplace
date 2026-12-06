@@ -46,7 +46,7 @@ RUN --mount=type=cache,id=rentnerproxy-marketplace-cargo-registry,target=/usr/lo
     && test -x /native/marketplace-app-pipeline \
     && test -x /native/marketplace-storage
 
-FROM valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742 AS valkey-runtime
+FROM valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 AS valkey-runtime
 
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS base
 
