@@ -52,7 +52,7 @@ FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a4203
 
 WORKDIR /app
 
-FROM postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 AS postgres-runtime
+FROM postgres:18.7-alpine3.24@sha256:7cfc08c81cabfd5aa1c0d7673bbabb76e87ec891e799f33cfe3ebc40e1f9e00e AS postgres-runtime
 
 # Marketplace starts PostgreSQL through its own supervisor and su-exec.
 RUN rm -f /usr/local/bin/gosu \
